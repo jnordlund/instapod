@@ -1,6 +1,6 @@
 {
     "name": "instapod",
-    "version": "1.0.1",
+    "version": "0.1.0",
     "description": "Convert Instapaper articles to podcast episodes via TTS",
     "type": "module",
     "main": "dist/index.js",
