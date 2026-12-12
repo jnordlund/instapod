@@ -274,7 +274,7 @@ The pipeline runs in a **separate Node.js process** to keep the Express server r
 
 ## Tech stack
 
-- **Runtime**: Node.js 20
+- **Runtime**: Node.js 24 in Docker
 - **Language**: TypeScript
 - **TTS**: Microsoft Edge TTS (`@andresaya/edge-tts`)
 - **Translation**: Any OpenAI-compatible chat completions API
