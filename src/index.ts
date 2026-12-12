@@ -32,7 +32,7 @@ async function main() {
 
         if (!onboarding.runnable) {
             if (schedulerTask) {
-                schedulerTask.stop();
+                schedulerTask.destroy();
                 schedulerTask = null;
                 schedulerCron = null;
                 console.log("[scheduler] Stopped until setup is complete");
@@ -45,9 +45,7 @@ async function main() {
             return true;
         }
 
-        if (schedulerTask) {
-            schedulerTask.stop();
-        }
+        schedulerTask?.destroy();
 
         schedulerTask = startScheduler(nextConfig.schedule.cron, imports);
         schedulerCron = nextConfig.schedule.cron;

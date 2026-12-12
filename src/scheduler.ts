@@ -1,4 +1,4 @@
-import cron from "node-cron";
+import cron, { type ScheduledTask } from "node-cron";
 import { spawn } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -130,7 +130,7 @@ function spawnPipeline(): Promise<void> {
 export function startScheduler(
     cronExpression: string,
     imports: ImportRunner
-): cron.ScheduledTask {
+): ScheduledTask {
     console.log(`[scheduler] Starting with cron: ${cronExpression}`);
 
     const task = cron.schedule(cronExpression, async () => {
