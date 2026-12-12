@@ -9,6 +9,7 @@ import type {
 } from "./types.js";
 
 const INSTALL_SCRIPT_URL = "https://saveto.spotify.com/install.sh";
+const LATEST_RELEASE_URL = "https://api.github.com/repos/spotify/save-to-spotify/releases/latest";
 const COMMAND_TIMEOUT_MS = 120_000;
 const AUTH_URL_TIMEOUT_MS = 30_000;
 const AUTH_COMPLETE_TIMEOUT_MS = 90_000;
@@ -80,7 +81,10 @@ export function resolveSpotifyCliPath(config: AppConfig): string {
     return expandHome(configured);
 }
 
-export async function getSpotifyStatus(config: AppConfig): Promise<SpotifyStatus> {
+export async function getSpotifyStatus(
+    config: AppConfig,
+    checkUpdates: "always" | "if-installed" | "never" = "if-installed"
+): Promise<SpotifyStatus> {
     const candidates = spotifyCliPathCandidates(config);
     let cliPath = candidates[0];
     let versionResult: CommandResult | undefined;
@@ -101,29 +105,32 @@ export async function getSpotifyStatus(config: AppConfig): Promise<SpotifyStatus
     }
 
     if (!versionResult?.ok) {
+        const release = checkUpdates === "always" ? await latestGitHubRelease() : undefined;
         return {
             installed: false,
             authenticated: false,
             cliPath,
+            latestVersion: release?.version,
+            updateCheckError: release?.error,
             message: versionResult
                 ? normalizeCommandError("version", versionResult)
                 : "save-to-spotify CLI was not found.",
         };
     }
 
-    const authResult = await runCommand(cliPath, ["--json", "auth", "status"], {
-        env: buildSpotifyEnv(config, cliPath),
-        timeoutMs: 20_000,
-    });
+    const [authResult, release] = await Promise.all([
+        runCommand(cliPath, ["--json", "auth", "status"], {
+            env: buildSpotifyEnv(config, cliPath),
+            timeoutMs: 20_000,
+        }),
+        checkUpdates === "never" ? undefined : checkLatestSaveToSpotifyVersion(config, cliPath),
+    ]);
     const authenticated = authResult.ok && isSpotifyAuthenticated(authResult.json);
     const installedVersion = parseSaveToSpotifyVersion(versionResult.stdout);
-    const latestVersionResult = await checkLatestSaveToSpotifyVersion(config, cliPath);
-    const latestVersion = latestVersionResult.version;
-    const updateAvailable = Boolean(
-        installedVersion &&
-        latestVersion &&
-        compareVersions(installedVersion, latestVersion) < 0
-    );
+    const latestVersion = release?.version;
+    const updateAvailable = installedVersion && latestVersion
+        ? compareVersions(installedVersion, latestVersion) < 0
+        : undefined;
 
     return {
         installed: true,
@@ -133,7 +140,7 @@ export async function getSpotifyStatus(config: AppConfig): Promise<SpotifyStatus
         installedVersion,
         latestVersion,
         updateAvailable,
-        updateCheckError: latestVersionResult.error,
+        updateCheckError: release?.error,
         authStatus: authResult.json,
         message: authenticated
             ? "Authenticated"
@@ -164,13 +171,15 @@ function uniqueStrings(values: string[]): string[] {
     return unique;
 }
 
+interface ReleaseCheck {
+    version?: string;
+    error?: string;
+}
+
 async function checkLatestSaveToSpotifyVersion(
     config: AppConfig,
     cliPath: string
-): Promise<{
-    version?: string;
-    error?: string;
-}> {
+): Promise<ReleaseCheck> {
     const cliResult = await runCommand(cliPath, ["--json", "update", "--check"], {
         env: buildSpotifyEnv(config, cliPath),
         timeoutMs: VERSION_CHECK_TIMEOUT_MS,
@@ -180,9 +189,26 @@ async function checkLatestSaveToSpotifyVersion(
         return { version: cliVersion };
     }
 
-    return {
-        error: normalizeCommandError("update --check", cliResult),
-    };
+    // Older CLIs may require Spotify authentication even for update --check.
+    return latestGitHubRelease();
+}
+
+async function latestGitHubRelease(): Promise<ReleaseCheck> {
+    try {
+        const response = await fetch(LATEST_RELEASE_URL, {
+            headers: { Accept: "application/vnd.github+json" },
+            signal: AbortSignal.timeout(VERSION_CHECK_TIMEOUT_MS),
+        });
+        if (!response.ok) return { error: `GitHub release check failed (HTTP ${response.status}).` };
+        const release = await response.json();
+        const version = typeof release?.tag_name === "string" && normalizeVersion(release.tag_name);
+        if (!version || release.draft || release.prerelease) {
+            return { error: "Could not read the latest stable GitHub release." };
+        }
+        return { version };
+    } catch {
+        return { error: "Could not reach GitHub releases. Try again later." };
+    }
 }
 
 function parseLatestVersionFromUpdateCheck(value: unknown): string | undefined {
@@ -205,7 +231,7 @@ function parseLatestVersionFromUpdateCheck(value: unknown): string | undefined {
 }
 
 function parseSaveToSpotifyVersion(output: string): string | undefined {
-    const match = output.match(/\b(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)\b/);
+    const match = output.match(/\bv?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)\b/);
     return match ? normalizeVersion(match[1]) : undefined;
 }
 
@@ -223,7 +249,9 @@ function compareVersions(left: string, right: string): number {
         if (diff !== 0) return diff;
     }
 
-    return 0;
+    // A stable release supersedes its release candidates. Build metadata is ignored.
+    const isPrerelease = (version: string) => version.split("+", 1)[0].includes("-");
+    return Number(isPrerelease(right)) - Number(isPrerelease(left));
 }
 
 function versionNumbers(version: string): [number, number, number] {
@@ -851,7 +879,7 @@ async function waitForAuthenticatedStatus(
     while (activeAuth === session) {
         await delay(1_000);
 
-        const status = await getSpotifyStatus(config);
+        const status = await getSpotifyStatus(config, "never");
         if (!status.authenticated) continue;
 
         if (activeAuth === session) {

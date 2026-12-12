@@ -73,6 +73,17 @@ afterEach(() => {
 });
 
 describe("spotify integration helpers", () => {
+    function respond(output: unknown, code = 0) {
+        spawnMock.mockImplementationOnce(() => {
+            const child = new FakeChildProcess();
+            queueMicrotask(() => {
+                child.stdout.emit("data", typeof output === "string" ? output : JSON.stringify(output));
+                child.emit("close", code);
+            });
+            return child;
+        });
+    }
+
     it("retains uploaded episode IDs when readiness checks fail", async () => {
         for (const [output, code] of [[JSON.stringify({ episode_id: "known-id", episode_uri: "spotify:episode:known-id" }), 0], ["", 1]] as const) {
             spawnMock.mockImplementationOnce(() => {
@@ -108,38 +119,11 @@ describe("spotify integration helpers", () => {
         expect(spawnMock).toHaveBeenCalledWith("save-to-spotify", ["--json", "episodes", "status", "spotify:episode:known", "--wait"], expect.any(Object));
         expect(state).toEqual({ episodeUri: "spotify:episode:known", uploadedAt: "original-date", readyStatus: "ready" });
     });
+
     it("parses JSON status output that is surrounded by extra text", async () => {
-        spawnMock
-            .mockImplementationOnce(() => {
-                const child = new FakeChildProcess();
-                queueMicrotask(() => {
-                    child.stdout.emit("data", "1.2.3\n");
-                    child.emit("close", 0);
-                });
-                return child as never;
-            })
-            .mockImplementationOnce(() => {
-                const child = new FakeChildProcess();
-                queueMicrotask(() => {
-                    child.stdout.emit(
-                        "data",
-                        'prefix {"authenticated":true,"token_valid":true} suffix\n'
-                    );
-                    child.emit("close", 0);
-                });
-                return child as never;
-            })
-            .mockImplementationOnce(() => {
-                const child = new FakeChildProcess();
-                queueMicrotask(() => {
-                    child.stdout.emit(
-                        "data",
-                        '{"latest_version":"1.2.3","update_available":false}'
-                    );
-                    child.emit("close", 0);
-                });
-                return child as never;
-            });
+        respond("1.2.3\n");
+        respond('prefix {"authenticated":true,"token_valid":true} suffix\n');
+        respond({ latest_version: "1.2.3", update_available: false });
 
         const status = await getSpotifyStatus(BASE_CONFIG);
         expect(status.installed).toBe(true);
@@ -147,6 +131,99 @@ describe("spotify integration helpers", () => {
         expect(status.version).toBe("1.2.3");
         expect(status.latestVersion).toBe("1.2.3");
         expect(status.updateAvailable).toBe(false);
+    });
+
+    it("checks for updates through the CLI without installing, even when signed out", async () => {
+        respond("save-to-spotify v0.2.9 (abc123)\n");
+        respond({ authenticated: false });
+        respond({ current_version: "v0.2.9", latest_version: "v0.2.10", update_available: true });
+
+        expect(await getSpotifyStatus(BASE_CONFIG)).toMatchObject({
+            authenticated: false, installedVersion: "0.2.9", latestVersion: "0.2.10", updateAvailable: true,
+        });
+        expect(spawnMock.mock.calls.map(call => call[1])).toEqual([
+            ["version"], ["--json", "auth", "status"], ["--json", "update", "--check"],
+        ]);
+    });
+
+    it("falls back to the latest GitHub release when the CLI cannot check for updates", async () => {
+        respond("save-to-spotify v0.2.1-rc.1 (abc123)");
+        respond({ authenticated: true });
+        respond({ error: "Authentication required" }, 1);
+        const fetchRelease = vi.fn().mockResolvedValue(Response.json({ tag_name: "v0.2.1" }));
+        vi.stubGlobal("fetch", fetchRelease);
+
+        expect(await getSpotifyStatus(BASE_CONFIG)).toMatchObject({
+            installedVersion: "0.2.1-rc.1", latestVersion: "0.2.1", updateAvailable: true,
+        });
+        expect(fetchRelease).toHaveBeenCalledWith(
+            "https://api.github.com/repos/spotify/save-to-spotify/releases/latest",
+            expect.objectContaining({ signal: expect.any(AbortSignal) })
+        );
+    });
+
+    it("only requests a GitHub release before installation on an explicit check", async () => {
+        const fetchRelease = vi.fn().mockResolvedValue(Response.json({ tag_name: "v0.2.1" }));
+        vi.stubGlobal("fetch", fetchRelease);
+        for (let i = 0; i < 4; i++) respond("", 1); // Configured command and data_dir/bin, twice
+
+        expect((await getSpotifyStatus(BASE_CONFIG)).installed).toBe(false);
+        expect(fetchRelease).not.toHaveBeenCalled();
+        const status = await getSpotifyStatus(BASE_CONFIG, "always");
+        expect(status.installed).toBe(false);
+        expect(status.latestVersion).toBe("0.2.1");
+        expect(status.updateAvailable).toBeUndefined();
+        expect(fetchRelease).toHaveBeenCalledTimes(1);
+        expect(spawnMock.mock.calls.every(call => call[1].join(" ") === "version")).toBe(true);
+    });
+
+    it("skips release checks during authentication polling", async () => {
+        respond("save-to-spotify v0.2.1");
+        respond({ authenticated: true });
+
+        const status = await getSpotifyStatus(BASE_CONFIG, "never");
+        expect(status.authenticated).toBe(true);
+        expect(status.latestVersion).toBeUndefined();
+        expect(spawnMock.mock.calls.map(call => call[1])).toEqual([["version"], ["--json", "auth", "status"]]);
+    });
+
+    it("keeps authentication separate from a failed version check", async () => {
+        respond("save-to-spotify v0.2.1 (abc123)");
+        respond({ authenticated: true });
+        respond({});
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 403 })));
+
+        const status = await getSpotifyStatus(BASE_CONFIG);
+        expect(status.authenticated).toBe(true);
+        expect(status.updateCheckError).toContain("403");
+        expect(status.latestVersion).toBeUndefined();
+        expect(status.updateAvailable).toBeUndefined();
+    });
+
+    it.each([
+        { tag_name: "dev" },
+        { tag_name: "v1.0.0", draft: true },
+        { tag_name: "v1.0.0-rc.1", prerelease: true },
+    ])("does not offer an update for an invalid or unpublished release %j", async release => {
+        respond("save-to-spotify v0.2.1");
+        respond({ authenticated: true });
+        respond({});
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(release)));
+
+        const status = await getSpotifyStatus(BASE_CONFIG);
+        expect(status.updateCheckError).toBeTruthy();
+        expect(status.latestVersion).toBeUndefined();
+        expect(status.updateAvailable).toBeUndefined();
+    });
+
+    it("does not claim a development build is up to date", async () => {
+        respond("save-to-spotify dev (abc123)");
+        respond({ authenticated: true });
+        respond({ latest_version: "0.2.1" });
+
+        const status = await getSpotifyStatus(BASE_CONFIG);
+        expect(status.latestVersion).toBe("0.2.1");
+        expect(status.updateAvailable).toBeUndefined();
     });
 
     it("extracts the Spotify auth URL from login command output", async () => {

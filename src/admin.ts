@@ -383,9 +383,10 @@ export function createAdminRouter(
   });
 
   // ── API: Spotify onboarding/status ──
-  router.get("/api/spotify/status", async (_req, res) => {
+  router.get("/api/spotify/status", async (req, res) => {
+    res.set("Cache-Control", "no-store");
     try {
-      const status = await getSpotifyStatus(getConfig());
+      const status = await getSpotifyStatus(getConfig(), req.query.checkUpdates === "1" ? "always" : "if-installed");
       res.json(status);
     } catch (err) {
       console.error("[admin] Spotify status failed:", err);
@@ -884,26 +885,32 @@ header h1 {
 }
 .checkbox-row input { width: 16px; height: 16px; }
 .inline-status {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  grid-column: 1 / -1;
+  min-width: 0;
   padding: 12px;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+.spotify-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.spotify-row + .spotify-row { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; }
+.spotify-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.spotify-release { display: flex; flex-wrap: wrap; column-gap: 10px; }
+.spotify-release span:empty { display: none; }
+.spotify-row a { color: var(--accent2); text-underline-offset: 2px; }
+#spotifyVersionDetail[data-state="available"] { color: var(--warning); }
+#spotifyVersionDetail[data-state="error"] { color: var(--danger); }
 .inline-status .main {
   font-weight: 600;
 }
-.inline-status.status-ok .main {
+.spotify-row.status-ok .main {
   color: var(--success);
 }
 .inline-status .detail {
   color: var(--text2);
   font-size: 0.78rem;
   margin-top: 2px;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 .auth-panel {
   display: none;
@@ -1530,15 +1537,29 @@ header h1 {
     <div class="card">
       <h2><span class="icon">♫</span> Spotify Upload</h2>
       <div class="form-grid">
-        <div class="inline-status" id="spotifyStatus" style="grid-column:1/-1;">
-          <div>
-            <div class="main" id="spotifyStatusMain">Checking Spotify...</div>
-            <div class="detail" id="spotifyStatusDetail">—</div>
+        <div class="inline-status">
+          <div class="spotify-row" id="spotifyStatus">
+            <div role="status">
+              <div class="main" id="spotifyStatusMain">Checking Spotify...</div>
+              <div class="detail" id="spotifyStatusDetail">—</div>
+            </div>
+            <div class="spotify-actions">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="loadSpotifyStatus()" id="spotifyRefreshBtn">Refresh</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="startSpotifyAuth()" id="spotifyAuthBtn">Authenticate</button>
+            </div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
-            <button type="button" class="btn btn-ghost btn-sm" onclick="loadSpotifyStatus()">Refresh</button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="installSpotify()" id="spotifyInstallBtn">Install CLI</button>
-            <button type="button" class="btn btn-ghost btn-sm" onclick="startSpotifyAuth()" id="spotifyAuthBtn">Authenticate</button>
+          <div class="spotify-row">
+            <div>
+              <div class="main" id="spotifyVersion">Save to Spotify</div>
+              <div class="detail spotify-release">
+                <span id="spotifyVersionDetail" role="status"></span>
+                <a href="https://github.com/spotify/save-to-spotify/releases" target="_blank" rel="noopener noreferrer">GitHub releases</a>
+              </div>
+            </div>
+            <div class="spotify-actions">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="loadSpotifyStatus(true)" id="spotifyCheckBtn" disabled>Check for updates</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="installSpotify()" id="spotifyInstallBtn" disabled>Install CLI</button>
+            </div>
           </div>
         </div>
 
@@ -2361,42 +2382,71 @@ function normalizeSpotifyAuthUrl(rawUrl) {
   }
 }
 
-function resetSpotifyInstallButton(label = 'Install CLI') {
-  const btn = document.getElementById('spotifyInstallBtn');
-  if (!btn) return;
-  btn.innerHTML = label;
-  btn.disabled = false;
+function setSpotifyCliBusy(busy) {
+  const status = latestSpotifyStatus;
+  const install = document.getElementById('spotifyInstallBtn');
+  document.getElementById('spotifyRefreshBtn').disabled = busy;
+  document.getElementById('spotifyCheckBtn').disabled = busy;
+  install.disabled = busy || !status;
+  if (!busy) {
+    const reinstall = status?.installed && !status.updateAvailable;
+    install.textContent = status?.updateAvailable ? 'Update CLI' : reinstall ? 'Reinstall CLI' : 'Install CLI';
+    install.classList.toggle('btn-primary', !reinstall);
+    install.classList.toggle('btn-ghost', Boolean(reinstall));
+  }
 }
 
-async function loadSpotifyStatus() {
+function setSpotifyVersionDetail(message, state = '') {
+  const detail = document.getElementById('spotifyVersionDetail');
+  detail.textContent = message;
+  detail.dataset.state = state;
+}
+
+function renderSpotifyVersion(status) {
+  const version = status.installedVersion;
+  document.getElementById('spotifyVersion').textContent = 'Save to Spotify' + (version ? ' ' + version : '');
+  if (status.updateCheckError) {
+    setSpotifyVersionDetail(status.updateCheckError, 'error');
+  } else if (!status.installed) {
+    setSpotifyVersionDetail(status.latestVersion ? 'Latest release ' + status.latestVersion : '');
+  } else if (!status.installedVersion) {
+    setSpotifyVersionDetail('Installed version unknown. Latest release ' + status.latestVersion);
+  } else if (status.updateAvailable) {
+    setSpotifyVersionDetail('Update available (' + status.latestVersion + ')', 'available');
+  } else if (status.installedVersion === status.latestVersion) {
+    setSpotifyVersionDetail('Up to date');
+  } else {
+    setSpotifyVersionDetail('Latest release ' + status.latestVersion);
+  }
+}
+
+let spotifyStatusRequest = 0;
+async function loadSpotifyStatus(checkUpdates = false) {
+  const request = ++spotifyStatusRequest;
+  setSpotifyCliBusy(true);
+  setSpotifyVersionDetail('Checking for updates…');
   try {
-    const r = await apiFetch('/api/spotify/status');
+    const r = await apiFetch('/api/spotify/status' + (checkUpdates ? '?checkUpdates=1' : ''));
     const status = await r.json();
+    if (request !== spotifyStatusRequest) return;
+    if (!r.ok) throw new Error(status.error || 'Could not check Spotify status');
     latestSpotifyStatus = status;
-    resetSpotifyInstallButton(status.updateAvailable ? 'Update CLI' : status.installed ? 'Reinstall CLI' : 'Install CLI');
+    renderSpotifyVersion(status);
     if (!status.installed) {
       setSpotifyStatus('CLI not installed', status.message || status.cliPath || '');
-      return;
+    } else if (!status.authenticated) {
+      setSpotifyStatus('CLI installed, not authenticated', status.message || status.cliPath || '');
+    } else {
+      setSpotifyStatus('Spotify ready', status.cliPath, 'ok');
     }
-    if (status.updateAvailable) {
-      const installed = status.installedVersion || status.version || 'installed';
-      const latest = status.latestVersion || 'latest';
-      setSpotifyStatus('CLI update available', installed + ' -> ' + latest);
-      return;
-    }
-    if (!status.authenticated) {
-      const detail = status.updateCheckError
-        ? (status.message || status.cliPath || '') + ' (' + status.updateCheckError + ')'
-        : status.message || status.cliPath || '';
-      setSpotifyStatus('CLI installed, not authenticated', detail);
-      return;
-    }
-    setSpotifyStatus('Spotify ready', status.updateCheckError || status.cliPath || status.version || '', 'ok');
   } catch (e) {
-    if (e.message !== 'auth') {
-      resetSpotifyInstallButton();
+    if (request === spotifyStatusRequest && e.message !== 'auth') {
+      latestSpotifyStatus = null;
+      setSpotifyVersionDetail('Update check failed', 'error');
       setSpotifyStatus('Spotify status failed', e.message || String(e));
     }
+  } finally {
+    if (request === spotifyStatusRequest) setSpotifyCliBusy(false);
   }
 }
 
@@ -2404,25 +2454,24 @@ async function installSpotify() {
   const btn = document.getElementById('spotifyInstallBtn');
   const shouldUpdate = latestSpotifyStatus?.installed && latestSpotifyStatus?.updateAvailable;
   btn.innerHTML = '<span class="spinner"></span> ' + (shouldUpdate ? 'Updating...' : 'Installing...');
-  btn.disabled = true;
-  setSpotifyStatus(shouldUpdate ? 'Updating CLI...' : 'Installing CLI...', '');
+  setSpotifyCliBusy(true);
+  setSpotifyVersionDetail(shouldUpdate ? 'Updating CLI…' : 'Installing CLI…');
   try {
     const r = await apiFetch(shouldUpdate ? '/api/spotify/update' : '/api/spotify/install', { method: 'POST' });
     const result = await r.json();
     if (r.ok && result.ok) {
-      setValue('cfg-spotify-cli_path', result.cliPath);
       showToast(shouldUpdate ? 'Save to Spotify updated' : 'Save to Spotify installed');
-      await loadConfig();
+      if (!shouldUpdate) await loadConfig();
       await loadSpotifyStatus();
     } else {
-      setSpotifyStatus(shouldUpdate ? 'Update failed' : 'Install failed', result.error || result.stderr || 'Unknown error');
+      setSpotifyVersionDetail(result.error || result.stderr || 'Unknown error', 'error');
       showToast(shouldUpdate ? 'Spotify update failed' : 'Spotify install failed', 'error');
     }
   } catch (e) {
-    setSpotifyStatus(shouldUpdate ? 'Update failed' : 'Install failed', e.message || String(e));
+    setSpotifyVersionDetail(e.message || String(e), 'error');
     showToast(shouldUpdate ? 'Spotify update failed' : 'Spotify install failed', 'error');
   } finally {
-    resetSpotifyInstallButton();
+    setSpotifyCliBusy(false);
   }
 }
 
@@ -3144,6 +3193,7 @@ async function saveConfigForm() {
     });
     if (r.ok) {
       showToast('Configuration saved');
+      if (currentConfig?.spotify_upload?.cli_path !== update.spotify_upload.cli_path) loadSpotifyStatus();
       await loadConfig();
       await loadOnboardingStatus();
     } else {

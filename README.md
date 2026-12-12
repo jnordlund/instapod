@@ -195,6 +195,8 @@ Short setup:
 4. Enable **Upload new episodes to Spotify**
 5. Set `show_id` or `new_show`, then save the configuration
 
+Under **Configuration → Spotify Upload**, click **Check for updates** to compare the installed CLI with the latest release. Instapod runs `save-to-spotify --json update --check` and checks [GitHub Releases](https://github.com/spotify/save-to-spotify/releases) directly if the CLI is missing or cannot report the latest version. Checking leaves the installation unchanged. Click **Update CLI** to install an available update.
+
 Headless auth uses:
 
 ```bash
@@ -230,7 +232,9 @@ In **Episodes**, select **Failed** to see the error and retry an upload, or **Un
 | `GET` | `/api/onboarding/status` | Current setup readiness, blockers, and step status |
 | `POST` | `/api/onboarding/test/instapaper` | Test Instapaper credentials from the setup form |
 | `POST` | `/api/onboarding/test/translation` | Test translation API settings from the setup form |
+| `GET` | `/api/spotify/status` | Check Spotify authentication and CLI versions. Add `?checkUpdates=1` to check for releases even before installation. |
 | `POST` | `/api/spotify/install` | Install `save-to-spotify` from the admin UI |
+| `POST` | `/api/spotify/update` | Update the installed CLI |
 | `POST` | `/api/spotify/auth/start` | Start headless Spotify auth |
 | `POST` | `/api/spotify/auth/complete` | Complete headless Spotify auth |
 
