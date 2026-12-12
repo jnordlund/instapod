@@ -41,6 +41,8 @@ spotify_upload:
   summary: "Artikel från {{source}}"
   # image_path: "/data/cover.png"
   wait_for_ready: false
+  episode_limit: 60  # Free 30, Premium 60
+  auto_delete_oldest: false  # Ask in Admin before removing an Instapod episode from Spotify
 
 schedule:
   cron: "*/30 * * * *"  # every 30 minutes

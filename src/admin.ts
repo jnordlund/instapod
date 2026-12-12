@@ -8,6 +8,7 @@ import { sendAudio } from "./audio.js";
 import type { ImportRunner } from "./scheduler.js";
 import { StateManager } from "./state.js";
 import { SpotifyRetryError, SpotifyRetryManager, spotifyRetryIssue } from "./spotify-retry.js";
+import { getSpotifyCapacity } from "./spotify-capacity.js";
 import {
   ConfigValidationError,
   type ConfigValidationMode,
@@ -289,7 +290,7 @@ export function createAdminRouter(
     res.json(episodes.map(episode => ({
       ...episode,
       spotifyRetry: spotifyRetries.getJob(episode.bookmarkId),
-      spotifyRetryIssue: episode.spotify?.error ? spotifyRetryIssue(getConfig()) : undefined,
+      spotifyRetryIssue: episode.spotify?.error || episode.spotify?.awaitingApproval ? spotifyRetryIssue(getConfig()) : undefined,
     })));
   });
 
@@ -305,7 +306,7 @@ export function createAdminRouter(
 
   router.post("/api/episodes/:id/spotify/retry", (req, res) => {
     try {
-      const job = spotifyRetries.request(req.params.id, req.body?.confirmDuplicateRisk === true);
+      const job = spotifyRetries.request(req.params.id, req.body?.confirmDuplicateRisk === true, req.body?.approval);
       res.status(202).json(job);
     } catch (err) {
       if (err instanceof SpotifyRetryError) {
@@ -383,6 +384,18 @@ export function createAdminRouter(
   });
 
   // ── API: Spotify onboarding/status ──
+  router.get("/api/spotify/capacity", async (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    const config = getConfig();
+    if (!config.spotify_upload?.enabled) return res.json({ enabled: false });
+    try {
+      const capacity = await getSpotifyCapacity(config, state);
+      res.json({ enabled: true, ...capacity, autoDelete: config.spotify_upload.auto_delete_oldest === true });
+    } catch {
+      res.status(502).json({ error: "Could not check Spotify episodes. Check authentication and the show ID." });
+    }
+  });
+
   router.get("/api/spotify/status", async (req, res) => {
     res.set("Cache-Control", "no-store");
     try {
@@ -499,6 +512,16 @@ export function mergeConfigUpdate(
     JSON.parse(JSON.stringify(current)),
     typedUpdates as Record<string, any>
   ) as AppConfig;
+
+  // Pipeline children reapply environment overrides. Keep the displayed deletion policy in sync.
+  if (current.spotify_upload && merged.spotify_upload) {
+    if (process.env.SPOTIFY_UPLOAD_AUTO_DELETE_OLDEST !== undefined) {
+      merged.spotify_upload.auto_delete_oldest = current.spotify_upload.auto_delete_oldest;
+    }
+    if (process.env.SPOTIFY_UPLOAD_EPISODE_LIMIT !== undefined) {
+      merged.spotify_upload.episode_limit = current.spotify_upload.episode_limit;
+    }
+  }
 
   // Don't overwrite masked fields
   if (typedUpdates.instapaper?.password === "••••••••") {
@@ -766,7 +789,34 @@ header h1 {
 }
 .stat .label { font-size: 0.8rem; color: var(--text2); margin-bottom: 4px; }
 .stat .value { font-size: 1.4rem; font-weight: 700; }
+.capacity-heading { display: flex; align-items: center; justify-content: space-between; }
+.capacity-refresh { background: none; border: 0; color: var(--text2); cursor: pointer; font-size: 1rem; padding: 0 4px; }
+.capacity-refresh:hover { color: var(--text); }
+#spotifyMeter { width: 100%; height: 6px; appearance: none; border: 0; border-radius: 6px; background: var(--border); --fill: var(--success); }
+#spotifyMeter:not([hidden]) { display: block; margin: 8px 0; }
+#spotifyMeter[data-full="true"] { --fill: var(--warning); }
+#spotifyMeter::-webkit-progress-bar { background: var(--border); border-radius: 6px; }
+#spotifyMeter::-webkit-progress-value { background: var(--fill); border-radius: 6px; }
+#spotifyMeter::-moz-progress-bar { background: var(--fill); border-radius: 6px; }
+#spotifyCapacity[aria-busy="true"] .capacity-refresh { opacity: 0.5; }
+#spotifyCapacityNote { margin-top: 0; }
+.spotify-limit { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; border-top: 1px solid var(--border); padding-top: 14px; }
+.spotify-switch { display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 0.9rem; font-weight: 500; }
+.spotify-switch input { appearance: none; flex: none; width: 36px; height: 21px; padding: 3px; border-radius: 16px; background: #555b72; cursor: pointer; }
+.spotify-switch input::before { content: ""; display: block; width: 15px; height: 15px; border-radius: 50%; background: white; }
+.spotify-switch input:checked { background: var(--accent); }
+.spotify-switch input:checked::before { transform: translateX(15px); }
+.spotify-switch input:focus-visible { outline: 2px solid var(--accent2); outline-offset: 3px; }
+#spotifyReview { margin: auto; width: min(440px, 92vw); padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); overflow-wrap: anywhere; }
+#spotifyReview::backdrop { background: rgba(0, 0, 0, 0.65); }
+#spotifyReview h2 { font-size: 1.1rem; }
+#spotifyReview p { margin: 12px 0; font-size: 0.9rem; }
+#spotifyReview form { margin-top: 20px; display: flex; justify-content: flex-end; gap: 10px; }
 @media (max-width: 600px) {
+  .spotify-limit { grid-template-columns: 1fr; }
+  .status-bar { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat { padding: 12px; }
+  .stat .value { font-size: 1.1rem; }
   .tabs .tab { padding: 10px 4px; font-size: 0.77rem; }
 }
 
@@ -1203,6 +1253,15 @@ header h1 {
       <div class="label">Episodes</div>
       <div class="value" id="episodeCount">—</div>
     </div>
+    <div class="stat" id="spotifyCapacity" hidden>
+      <div class="label capacity-heading">
+        Spotify episodes
+        <button class="capacity-refresh" aria-label="Refresh Spotify capacity" onclick="loadSpotifyCapacity()">↻</button>
+      </div>
+      <div class="value" id="spotifyCount" role="status">—</div>
+      <progress id="spotifyMeter" aria-label="Spotify episodes" hidden></progress>
+      <div class="form-help" id="spotifyCapacityNote"></div>
+    </div>
     <div class="stat">
       <div class="label">Last Run</div>
       <div class="value" id="lastRun">—</div>
@@ -1544,7 +1603,7 @@ header h1 {
               <div class="detail" id="spotifyStatusDetail">—</div>
             </div>
             <div class="spotify-actions">
-              <button type="button" class="btn btn-ghost btn-sm" onclick="loadSpotifyStatus()" id="spotifyRefreshBtn">Refresh</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="loadSpotifyStatus(); loadSpotifyCapacity()" id="spotifyRefreshBtn">Refresh</button>
               <button type="button" class="btn btn-ghost btn-sm" onclick="startSpotifyAuth()" id="spotifyAuthBtn">Authenticate</button>
             </div>
           </div>
@@ -1614,6 +1673,23 @@ header h1 {
             <input type="checkbox" id="cfg-spotify-wait_for_ready">
             Wait until ready
           </label>
+        </div>
+        <div class="spotify-limit">
+          <div class="form-group">
+            <label for="cfg-spotify-episode_limit">Episode limit per show</label>
+            <select id="cfg-spotify-episode_limit" ${process.env.SPOTIFY_UPLOAD_EPISODE_LIMIT !== undefined ? "disabled" : ""}>
+              <option value="30">Free · 30 episodes</option>
+              <option value="60">Premium · 60 episodes</option>
+            </select>
+            <div class="form-help">${process.env.SPOTIFY_UPLOAD_EPISODE_LIMIT !== undefined ? "Set by SPOTIFY_UPLOAD_EPISODE_LIMIT." : "Choose your plan. Spotify does not report it to Instapod."}</div>
+          </div>
+          <div>
+            <label class="spotify-switch">
+              <input type="checkbox" id="cfg-spotify-auto_delete_oldest" role="switch" aria-describedby="spotifyModeHelp" onchange="updateSpotifyModeHelp()" ${process.env.SPOTIFY_UPLOAD_AUTO_DELETE_OLDEST !== undefined ? "disabled" : ""}>
+              Auto-delete the oldest episode
+            </label>
+            <div class="form-help" id="spotifyModeHelp"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -1726,6 +1802,15 @@ header h1 {
   </div>
 </div>
 
+<dialog id="spotifyReview" aria-labelledby="spotifyReviewHeading" aria-describedby="spotifyReviewText">
+  <h2 id="spotifyReviewHeading">Delete an episode from Spotify?</h2>
+  <p id="spotifyReviewText"></p>
+  <div class="form-help">The original MP3 and RSS entry will stay in Instapod.</div>
+  <form method="dialog">
+    <button class="btn btn-ghost" value="cancel" autofocus>Cancel</button>
+    <button class="btn btn-danger" value="delete">Delete &amp; upload</button>
+  </form>
+</dialog>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -1817,6 +1902,10 @@ function spotifyEpisodeStatus(spotify, job) {
     ? { label: 'Checking', title: 'Checking Spotify status', icon: 'retry' }
     : { label: 'Uploading', title: 'Uploading to Spotify', icon: 'upload' };
   if (!spotify) return null;
+  if (spotify.removedAt) return { label: 'Removed', title: 'Removed from Spotify', icon: 'removed' };
+  if (spotify.awaitingApproval) return {
+    label: 'Review', title: 'Spotify full · Awaiting approval', icon: 'clock', action: 'Review upload',
+  };
   if (spotify.error) return spotify.episodeUri || spotify.episodeId
     ? { label: 'Unverified', title: 'Spotify status check failed', icon: 'alert', action: 'Retry status check' }
     : { label: 'Failed', title: 'Spotify upload failed', icon: 'alert', action: 'Retry upload' };
@@ -2002,7 +2091,7 @@ function renderEpisode(ep) {
         \${ep.spotifyRetryIssue ? '<div class="spotify-retry-issue">' + escapeHtml(ep.spotifyRetryIssue) + '</div>' : ''}
       </div>
       <button data-episode-id="\${id}" onclick="retrySpotifyEpisode(this)" \${ep.spotifyRetryIssue ? 'disabled' : ''}>
-        \${episodeIcon('retry')}\${status.action}
+        \${episodeIcon(ep.spotify.awaitingApproval ? 'upload' : 'retry')}\${status.action}
       </button>
     </div>\` : ''}
     <div class="episode-panel" id="delete-\${id}" hidden>
@@ -2044,6 +2133,9 @@ async function loadEpisodes() {
     if (requestVersion !== episodeRequestVersion) return;
     const payload = JSON.stringify(episodes);
     if (payload === lastEpisodePayload) return;
+    if (lastEpisodePayload && !episodes.some(ep => ep.spotifyRetry) && currentConfig?.spotify_upload?.enabled) {
+      loadSpotifyCapacity();
+    }
     lastEpisodePayload = payload;
     episodesById = new Map(episodes.map(ep => [ep.bookmarkId, ep]));
     const expandedId = episodeList.querySelector('[aria-expanded="true"]')?.getAttribute('aria-controls');
@@ -2254,24 +2346,46 @@ function playEpisode(button) {
   });
 }
 
+async function reviewSpotifyDeletion(episode) {
+  const capacity = await loadSpotifyCapacity();
+  if (!capacity?.enabled) throw new Error('Check the Spotify connection in Configuration before reviewing this upload.');
+  if (capacity.showId !== episode.spotify.showId) throw new Error('The Spotify show changed. Select the original show to review this upload.');
+  if (capacity.issue) throw new Error(capacity.issue);
+  const oldest = capacity.oldest;
+  if (oldest) {
+    const dialog = document.getElementById('spotifyReview');
+    document.getElementById('spotifyReviewText').textContent =
+      'Delete “' + (oldest.title || 'Untitled') + '” (' + formatDate(oldest.createdAt) +
+      ') from Spotify to make room for “' + episode.title + '”?';
+    dialog.returnValue = '';
+    dialog.showModal();
+    await new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+    if (dialog.returnValue !== 'delete') return;
+  }
+  return { showId: capacity.showId, episodeId: oldest?.id || '' };
+}
+
 async function retrySpotifyEpisode(btn) {
   const ep = episodesById.get(decodeURIComponent(btn.dataset.episodeId));
   if (!ep?.spotify) return;
-  const statusOnly = ep.spotify.episodeId || ep.spotify.episodeUri;
-  if (!statusOnly && !confirm('The previous upload may have succeeded. Retrying could create a duplicate Spotify episode. Continue?')) return;
+  const confirmDuplicateRisk = !ep.spotify.awaitingApproval && !ep.spotify.episodeId && !ep.spotify.episodeUri;
+  if (confirmDuplicateRisk && !confirm('The previous upload may have succeeded. Retrying could create a duplicate Spotify episode. Continue?')) return;
   btn.disabled = true;
   try {
+    const approval = ep.spotify.awaitingApproval ? await reviewSpotifyDeletion(ep) : undefined;
+    if (ep.spotify.awaitingApproval && !approval) return;
     const r = await apiFetch('/api/episodes/' + btn.dataset.episodeId + '/spotify/retry', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ confirmDuplicateRisk: !statusOnly }),
+      body: JSON.stringify({ confirmDuplicateRisk, approval }),
     });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Could not start Spotify retry');
-    showToast('Spotify retry queued');
+    showToast(approval ? 'Spotify upload queued' : 'Spotify retry queued');
     await loadEpisodes();
   } catch (e) {
     if (e.message !== 'auth') showToast(e.message || 'Network error', 'error', 7000);
+  } finally {
     btn.disabled = false;
   }
 }
@@ -2356,6 +2470,51 @@ async function triggerPipeline() {
 }
 
 // ── Spotify onboarding ──
+function updateSpotifyModeHelp() {
+  const toggle = document.getElementById('cfg-spotify-auto_delete_oldest');
+  const help = toggle.checked
+    ? 'When full, remove the oldest Instapod upload from this Spotify show without asking. Local files stay in Instapod.'
+    : 'When full, ask me in Episodes before deleting the oldest Instapod upload from this Spotify show.';
+  document.getElementById('spotifyModeHelp').textContent = help + (toggle.disabled ? ' Set by the server environment.' : '');
+}
+
+let capacityVersion = 0;
+async function loadSpotifyCapacity() {
+  const version = ++capacityVersion;
+  const card = document.getElementById('spotifyCapacity');
+  card.hidden = !currentConfig?.spotify_upload?.enabled;
+  if (card.hidden) return;
+  const count = document.getElementById('spotifyCount');
+  const meter = document.getElementById('spotifyMeter');
+  const note = document.getElementById('spotifyCapacityNote');
+  card.setAttribute('aria-busy', 'true');
+  try {
+    const r = await apiFetch('/api/spotify/capacity');
+    const capacity = await r.json();
+    if (!r.ok) throw new Error(capacity.error || 'Spotify unavailable');
+    if (version !== capacityVersion) return capacity;
+    card.hidden = !capacity.enabled;
+    if (card.hidden) return;
+    const full = capacity.count >= capacity.limit;
+    count.textContent = capacity.count + ' / ' + capacity.limit;
+    meter.hidden = false;
+    meter.max = capacity.limit;
+    meter.value = capacity.count;
+    meter.dataset.full = String(full);
+    note.textContent = capacity.issue || (!capacity.showId ? 'New show on upload'
+      : (full ? 'Full' : (capacity.limit - capacity.count) + ' free') +
+        (capacity.autoDelete ? ' · Auto-delete' : ' · Ask each time'));
+    return capacity;
+  } catch (err) {
+    if (version !== capacityVersion) return;
+    count.textContent = '—';
+    meter.hidden = true;
+    note.textContent = 'Unavailable · Check Spotify Upload';
+  } finally {
+    if (version === capacityVersion) card.removeAttribute('aria-busy');
+  }
+}
+
 function setSpotifyStatus(main, detail, variant = '') {
   const statusEl = document.getElementById('spotifyStatus');
   const mainEl = document.getElementById('spotifyStatusMain');
@@ -2523,6 +2682,7 @@ async function completeSpotifyAuth() {
       panel.classList.remove('active');
       setValue('spotifyRedirectUrl', '');
       showToast('Spotify authenticated');
+      loadSpotifyCapacity();
       await loadSpotifyStatus();
     } else {
       setSpotifyStatus('Spotify auth failed', result.error || result.output || 'Unknown error');
@@ -2766,6 +2926,7 @@ async function loadConfig() {
     const r = await apiFetch('/api/config');
     currentConfig = await r.json();
     populateForm(currentConfig);
+    loadSpotifyCapacity();
     return currentConfig;
   } catch (e) {
     showToast('Failed to load config', 'error');
@@ -2930,6 +3091,9 @@ function populateForm(c) {
   setValue('cfg-spotify-summary', c.spotify_upload?.summary);
   setValue('cfg-spotify-image_path', c.spotify_upload?.image_path);
   setChecked('cfg-spotify-wait_for_ready', c.spotify_upload?.wait_for_ready);
+  setValue('cfg-spotify-episode_limit', c.spotify_upload?.episode_limit ?? 60);
+  setChecked('cfg-spotify-auto_delete_oldest', c.spotify_upload?.auto_delete_oldest);
+  updateSpotifyModeHelp();
   syncScheduleUiFromCron(c.schedule?.cron);
   setValue('cfg-server-port', c.server?.port);
   setValue('cfg-server-base_url', c.server?.base_url);
@@ -3154,12 +3318,14 @@ async function saveConfigForm() {
     spotify_upload: {
       enabled: getChecked('cfg-spotify-enabled'),
       cli_path: getValue('cfg-spotify-cli_path') || 'save-to-spotify',
-      show_id: getValue('cfg-spotify-show_id') || undefined,
-      new_show: getValue('cfg-spotify-new_show') || undefined,
+      show_id: getValue('cfg-spotify-show_id').trim(),
+      new_show: getValue('cfg-spotify-new_show').trim(),
       language: getValue('cfg-spotify-language') || currentConfig?.feed?.language || 'sv',
       summary: getValue('cfg-spotify-summary') || undefined,
       image_path: getValue('cfg-spotify-image_path') || undefined,
       wait_for_ready: getChecked('cfg-spotify-wait_for_ready'),
+      episode_limit: Number(getValue('cfg-spotify-episode_limit')),
+      auto_delete_oldest: getChecked('cfg-spotify-auto_delete_oldest'),
     },
     schedule: { cron: cronExpr },
     server: {
@@ -3222,6 +3388,7 @@ loadConfig().then(() => loadOnboardingStatus());
 loadSpotifyStatus();
 setInterval(loadStatus, 2000);
 setInterval(loadEpisodes, 5000);
+setInterval(() => { if (!document.hidden && currentConfig?.spotify_upload?.enabled) loadSpotifyCapacity(); }, 60000);
 setInterval(loadOnboardingStatus, 30000);
 setInterval(() => {
   const logsTab = document.getElementById('tab-logs');

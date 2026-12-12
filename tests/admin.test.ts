@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mergeConfigUpdate } from "../src/admin.js";
 import { ConfigValidationError } from "../src/config.js";
 import { createServer } from "../src/server.js";
@@ -78,6 +78,20 @@ function makeConfig(): AppConfig {
 }
 
 describe("mergeConfigUpdate", () => {
+    it("keeps the Spotify policy used by pipeline children when overridden by the environment", () => {
+        const current = makeConfig();
+        Object.assign(current.spotify_upload!, { episode_limit: 60, auto_delete_oldest: false });
+        const change = { spotify_upload: { episode_limit: 30, auto_delete_oldest: true } };
+        expect(mergeConfigUpdate(current, change)).toMatchObject(change);
+        vi.stubEnv("SPOTIFY_UPLOAD_AUTO_DELETE_OLDEST", "false");
+        vi.stubEnv("SPOTIFY_UPLOAD_EPISODE_LIMIT", "60");
+        try {
+            expect(mergeConfigUpdate(current, change).spotify_upload).toEqual(current.spotify_upload);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
     it("rejects invalid admin-save updates", () => {
         const current = makeConfig();
 

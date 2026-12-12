@@ -83,8 +83,20 @@ server:
         expect(config.spotify_upload.cli_path).toBe("save-to-spotify");
         expect(config.spotify_upload.language).toBe("sv");
         expect(config.spotify_upload.wait_for_ready).toBe(false);
+        expect(config.spotify_upload.auto_delete_oldest).toBe(false);
+        expect(config.spotify_upload.episode_limit).toBe(60);
         expect(config.feed_access.enabled).toBe(false);
         expect(config.feed_access.token).toBe("");
+    });
+
+    it("accepts the Free limit and requires an explicit boolean for automatic deletion", () => {
+        const path = writeConfig("spotify_upload:\n  episode_limit: 30\n  auto_delete_oldest: true");
+        const config = loadConfig(path, { mode: "draft" });
+        expect(config.spotify_upload).toMatchObject({ episode_limit: 30, auto_delete_oldest: true });
+        for (const invalid of ["episode_limit: 0", "episode_limit: 31", "auto_delete_oldest: 'false'"]) {
+            writeFileSync(path, "spotify_upload:\n  " + invalid);
+            expect(() => loadConfig(path, { mode: "draft" })).toThrow("spotify_upload.");
+        }
     });
 
     it("throws on missing required fields", () => {

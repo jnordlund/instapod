@@ -4,6 +4,9 @@ import type { AppConfig } from "../src/types.js";
 import {
     cancelSpotifyHeadlessAuth,
     checkSpotifyEpisodeStatus,
+    deleteSpotifyEpisode,
+    listSpotifyEpisodes,
+    resolveSpotifyShowId,
     getSpotifyStatus,
     installSaveToSpotify,
     startSpotifyHeadlessAuth,
@@ -83,6 +86,34 @@ describe("spotify integration helpers", () => {
             return child;
         });
     }
+
+    it("pins the CLI's most recent show and verifies deletion of a specific episode", async () => {
+        respond({ shows: [{ show_uri: "spotify:show:one" }, { show_uri: "spotify:show:two" }] });
+        expect(await resolveSpotifyShowId(BASE_CONFIG)).toBe("two");
+        respond({ episodes: [{ episode_uri: "spotify:episode:abc", title: "News", created_at: "2026-01-01" }] });
+        expect(await listSpotifyEpisodes(BASE_CONFIG, "two")).toEqual([{ id: "abc", title: "News", createdAt: "2026-01-01" }]);
+        respond({ status: "deleted", episode_id: "abc" });
+        await deleteSpotifyEpisode(BASE_CONFIG, "abc");
+        expect(spawnMock.mock.calls.map(call => call[1])).toEqual([
+            ["--json", "shows"], ["--json", "episodes", "--show-id", "two"], ["--json", "episodes", "delete", "abc"],
+        ]);
+    });
+
+    it("does not resolve the default show for a new show or an explicit URI", async () => {
+        const spotify = { ...BASE_CONFIG.spotify_upload!, new_show: "Daily" };
+        expect(await resolveSpotifyShowId({ ...BASE_CONFIG, spotify_upload: spotify })).toBeUndefined();
+        expect(await resolveSpotifyShowId({ ...BASE_CONFIG, spotify_upload: { ...spotify, show_id: "spotify:show:one" } })).toBe("one");
+        expect(spawnMock).not.toHaveBeenCalled();
+    });
+
+    it("rejects malformed episode lists and ambiguous delete results", async () => {
+        for (const response of [{}, { episodes: [{}] }, { episodes: Array(2).fill({ episode_uri: "spotify:episode:one" }) }]) {
+            respond(response);
+            await expect(listSpotifyEpisodes(BASE_CONFIG, "two")).rejects.toThrow();
+        }
+        respond({ status: "deleted", episode_id: "other" });
+        await expect(deleteSpotifyEpisode(BASE_CONFIG, "abc")).rejects.toThrow("did not confirm");
+    });
 
     it("retains uploaded episode IDs when readiness checks fail", async () => {
         for (const [output, code] of [[JSON.stringify({ episode_id: "known-id", episode_uri: "spotify:episode:known-id" }), 0], ["", 1]] as const) {

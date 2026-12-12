@@ -80,6 +80,8 @@ function applyEnvOverrides(config: Record<string, unknown>): void {
         SPOTIFY_UPLOAD_SUMMARY: "spotify_upload.summary",
         SPOTIFY_UPLOAD_IMAGE_PATH: "spotify_upload.image_path",
         SPOTIFY_UPLOAD_WAIT_FOR_READY: "spotify_upload.wait_for_ready",
+        SPOTIFY_UPLOAD_EPISODE_LIMIT: "spotify_upload.episode_limit",
+        SPOTIFY_UPLOAD_AUTO_DELETE_OLDEST: "spotify_upload.auto_delete_oldest",
         FEED_ACCESS_ENABLED: "feed_access.enabled",
         FEED_ACCESS_TOKEN: "feed_access.token",
         SERVER_PORT: "server.port",
@@ -103,11 +105,12 @@ function applyEnvOverrides(config: Record<string, unknown>): void {
         const lastKey = parts[parts.length - 1];
         if (configPath === "server.port") {
             target[lastKey] = parseInt(envValue, 10);
-        } else if (configPath === "tts.openai.speed") {
+        } else if (configPath === "tts.openai.speed" || configPath === "spotify_upload.episode_limit") {
             target[lastKey] = envValue.trim() ? Number(envValue) : NaN;
         } else if (
             configPath === "spotify_upload.enabled" ||
             configPath === "spotify_upload.wait_for_ready" ||
+            configPath === "spotify_upload.auto_delete_oldest" ||
             configPath === "feed_access.enabled"
         ) {
             target[lastKey] = parseBoolean(envValue);
@@ -143,6 +146,8 @@ const DEFAULTS: Partial<Record<string, unknown>> = {
     "spotify_upload.cli_path": "save-to-spotify",
     "spotify_upload.language": "sv",
     "spotify_upload.wait_for_ready": false,
+    "spotify_upload.episode_limit": 60,
+    "spotify_upload.auto_delete_oldest": false,
     "schedule.cron": "*/30 * * * *",
     "server.port": 8080,
     "server.base_url": "",
@@ -389,6 +394,8 @@ export function validateConfig(
         "summary",
         "image_path",
         "wait_for_ready",
+        "episode_limit",
+        "auto_delete_oldest",
     ], issues);
     rejectUnknownKeys(config, "schedule", ["cron"], issues);
     rejectUnknownKeys(config, "server", ["port", "base_url"], issues);
@@ -437,6 +444,13 @@ export function validateConfig(
             requireString(config, "spotify_upload.cli_path", issues, missing);
             requireString(config, "spotify_upload.language", issues, missing);
             requireBoolean(config, "spotify_upload.wait_for_ready", issues);
+            if (spotifyUpload.auto_delete_oldest !== undefined) {
+                requireBoolean(config, "spotify_upload.auto_delete_oldest", issues);
+            }
+            const limit = spotifyUpload.episode_limit;
+            if (limit !== undefined && limit !== 30 && limit !== 60) {
+                issues.push("spotify_upload.episode_limit must be 30 or 60");
+            }
             optionalString(config, "spotify_upload.show_id", issues);
             optionalString(config, "spotify_upload.new_show", issues);
             optionalString(config, "spotify_upload.show_title", issues);

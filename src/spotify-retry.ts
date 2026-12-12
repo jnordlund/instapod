@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { AppConfig, ProcessedBookmark } from "./types.js";
 import type { StateManager } from "./state.js";
-import { checkSpotifyEpisodeStatus, resolveSpotifyCliPath, uploadEpisodeToSpotify } from "./spotify.js";
+import { checkSpotifyEpisodeStatus, resolveSpotifyCliPath } from "./spotify.js";
+import { uploadWithSpotifyCapacity, type SpotifyApproval } from "./spotify-capacity.js";
 import { enqueueWork } from "./work-queue.js";
 import { addLog } from "./logs.js";
 
@@ -32,14 +33,21 @@ export class SpotifyRetryManager {
 
     getJob(id: string): SpotifyRetryJob | undefined { return this.jobs.get(id); }
 
-    request(id: string, confirmed: boolean): SpotifyRetryJob {
+    request(id: string, confirmed: boolean, approval?: SpotifyApproval): SpotifyRetryJob {
         if (this.jobs.has(id)) throw new SpotifyRetryError(409, "A Spotify retry is already queued or running for this episode.");
         const episode = this.state.getProcessedBookmarks().find(ep => ep.bookmarkId === id);
         if (!episode) throw new SpotifyRetryError(404, "Episode not found");
-        if (!episode.spotify?.error) throw new SpotifyRetryError(409, "Only failed Spotify attempts can be retried.");
+        if (!episode.spotify?.error && !episode.spotify?.awaitingApproval) throw new SpotifyRetryError(409, "Only failed Spotify attempts or pending uploads can be retried.");
         const mode = episode.spotify.episodeId || episode.spotify.episodeUri ? "status" : "upload";
         this.validate(this.getConfig(), episode, mode);
-        if (mode === "upload" && !confirmed) {
+        if (episode.spotify.awaitingApproval) {
+            if (!approval || typeof approval.showId !== "string" || typeof approval.episodeId !== "string"
+                || approval.showId !== episode.spotify.showId) {
+                throw new SpotifyRetryError(409, "Review the Spotify deletion before uploading.");
+            }
+        } else if (approval) {
+            throw new SpotifyRetryError(409, "This upload is not awaiting approval.");
+        } else if (mode === "upload" && !confirmed) {
             throw new SpotifyRetryError(409, "The previous upload may have succeeded. Retrying could create a duplicate Spotify episode. Continue?");
         }
         const job: SpotifyRetryJob = { status: "queued", mode };
@@ -51,18 +59,20 @@ export class SpotifyRetryManager {
                 const config = this.getConfig();
                 const current = this.state.getProcessedBookmarks().find(ep => ep.bookmarkId === id);
                 if (!current) throw new Error("Episode not found");
+                if (current.spotify?.removedAt) return;
                 this.validate(config, current, mode);
                 const spotify = mode === "status"
                     ? await checkSpotifyEpisodeStatus(config, current.spotify!)
-                    : await uploadEpisodeToSpotify(config, {
+                    : await uploadWithSpotifyCapacity(config, this.state, {
                         filePath: this.audioPath(config, current), title: current.title, source: current.source,
-                    });
+                    }, approval);
                 this.state.updateSpotify(id, spotify);
-                addLog(spotify.error ? "error" : "info", `Spotify ${mode} retry for ${id}: ${spotify.error || "completed"}`, "spotify");
+                const outcome = spotify.awaitingApproval ? "waiting for approval in Episodes" : spotify.error || "completed";
+                addLog(spotify.error ? "error" : "info", `Spotify ${mode} retry for ${id}: ${outcome}`, "spotify");
             } catch (err) {
                 const message = err instanceof Error ? err.message : String(err);
                 const current = this.state.getProcessedBookmarks().find(ep => ep.bookmarkId === id);
-                if (current) this.state.updateSpotify(id, { ...current.spotify, error: message });
+                if (current) this.state.updateSpotify(id, { ...(mode === "status" ? current.spotify : {}), error: message });
                 addLog("error", `Spotify ${mode} retry for ${id}: ${message}`, "spotify");
             } finally {
                 this.jobs.delete(id);

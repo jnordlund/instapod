@@ -6,7 +6,8 @@ import { parseArticle } from "./parser.js";
 import { translateText, translateTitle } from "./translator.js";
 import { synthesize, generateFilename } from "./tts.js";
 import { StateManager } from "./state.js";
-import { uploadEpisodeToSpotify } from "./spotify.js";
+import { uploadWithSpotifyCapacity } from "./spotify-capacity.js";
+import { enqueueWork } from "./work-queue.js";
 
 const MAX_CONCURRENCY = Math.max(
     1,
@@ -144,25 +145,28 @@ async function processBookmark(
 
     // 5. Optional Spotify upload
     if (config.spotify_upload?.enabled) {
-        try {
-            console.log(`[worker] Uploading to Spotify: "${translatedTitle}"`);
-            processed.spotify = await uploadEpisodeToSpotify(config, {
-                filePath: outputPath,
-                title: translatedTitle,
-                source: parsed.source,
-            });
-            console.log(`[worker] ✓ Uploaded to Spotify: "${translatedTitle}"`);
-        } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
-            processed.spotify = {
-                error: message,
-            };
-            console.error(`[worker] ✗ Spotify upload failed for ${id}:`, err);
-        }
+        // Parallel narration jobs in the pipeline child must not compete for the same slot.
+        await enqueueWork(async () => {
+            try {
+                processed.spotify = await uploadWithSpotifyCapacity(config, state, {
+                    filePath: outputPath, title: translatedTitle, source: parsed.source,
+                });
+                if (processed.spotify.awaitingApproval) {
+                    console.log(`[worker] Spotify full. Waiting for approval in Episodes for "${translatedTitle}"`);
+                } else if (processed.spotify.error) {
+                    console.error(`[worker] Spotify status check failed for ${id}:`, processed.spotify.error);
+                } else {
+                    console.log(`[worker] ✓ Uploaded to Spotify: "${translatedTitle}"`);
+                }
+            } catch (err) {
+                processed.spotify = { error: err instanceof Error ? err.message : String(err) };
+                console.error(`[worker] ✗ Spotify upload failed for ${id}:`, err);
+            }
+            state.addProcessed(processed);
+        });
+    } else {
+        state.addProcessed(processed);
     }
-
-    // 6. Update state
-    state.addProcessed(processed);
 
     console.log(`[worker] ✓ Completed: "${translatedTitle}" (${duration}s)`);
 }

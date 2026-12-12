@@ -142,7 +142,7 @@ Instapod validates configuration in two modes:
 | `translation` | `api_base`, `api_key`, `model` | OpenAI-compatible translation API |
 | `translation` | `target_language`, `skip_if_same`, `title_prompt`, `text_prompt` | Target language, language-skip, and translation prompt templates |
 | `tts` | `voice`, `rate`, `pitch` | Edge TTS voice settings |
-| `spotify_upload` | `enabled`, `cli_path`, `show_id`, `new_show`, `language`, `summary`, `image_path`, `wait_for_ready` | Optional upload to Spotify via `save-to-spotify` |
+| `spotify_upload` | `enabled`, `cli_path`, `show_id`, `new_show`, `language`, `summary`, `image_path`, `wait_for_ready`, `episode_limit`, `auto_delete_oldest` | Optional upload to Spotify via `save-to-spotify` |
 | `schedule` | `cron` | How often to check for new articles |
 | `server` | `port`, `base_url` | HTTP server port and public URL for feed links |
 | `feed_access` | `enabled`, `token` | Optional tokenized feed/audio URLs |
@@ -213,11 +213,24 @@ spotify_upload:
   language: "sv"
   summary: "Artikel från {{source}}"
   wait_for_ready: false
+  episode_limit: 60
+  auto_delete_oldest: false
 ```
 
-If `show_id` is empty, you can set `new_show` to create/use a named show. If both are empty, the CLI uses its most recent show or creates one.
+Set `show_id` to keep uploading to the same show. With no ID, `new_show` creates a new show on each upload. If both fields are empty, the CLI uses its most recent show or creates one.
 
 In **Episodes**, select **Failed** to see the error and retry an upload, or **Unverified** to retry a status check without uploading again. On small screens, tap the warning icon. The trash button deletes the local MP3 and RSS entry. After confirming, you have five seconds to select **Undo** before Instapod sends the deletion request.
+
+#### When a Spotify show is full
+
+Under **Configuration → Spotify Upload**, select the [episode limit for your plan](https://support.spotify.com/us/article/save-to-spotify/) and save. Choose **30** for Free or **60** for Premium (default). The CLI does not report your plan. The admin dashboard counts all episodes in the target show and compares that count with the limit you selected.
+
+- **Ask each time** is the default. When an upload needs a slot, open **Episodes**, select **Review** (the clock with a chevron) in the Spotify column, then select **Review upload**. Check the title and date before selecting **Delete & upload**. Cancel leaves the upload pending. If a slot has opened, Instapod can upload without deleting anything.
+- **Auto-delete the oldest episode** lets subsequent uploads remove one episode without asking. Choose the limit carefully. Instapod acts when the show reaches the configured count, before uploading the new file.
+
+Instapod only removes the oldest Spotify episode it can match to its own uploads in that show. It keeps the local MP3 and RSS entry. If it cannot identify an eligible episode, or the count exceeds your chosen limit, it stops and reports the issue. If the replacement upload fails after deletion, the old Spotify copy is already gone. You can retry the new upload from **Episodes**.
+
+The matching environment variables are `SPOTIFY_UPLOAD_EPISODE_LIMIT` and `SPOTIFY_UPLOAD_AUTO_DELETE_OLDEST`.
 
 ## API endpoints
 
@@ -235,6 +248,8 @@ In **Episodes**, select **Failed** to see the error and retry an upload, or **Un
 | `GET` | `/api/spotify/status` | Check Spotify authentication and CLI versions. Add `?checkUpdates=1` to check for releases even before installation. |
 | `POST` | `/api/spotify/install` | Install `save-to-spotify` from the admin UI |
 | `POST` | `/api/spotify/update` | Update the installed CLI |
+| `GET` | `/api/spotify/capacity` | Check the target show count, chosen limit and oldest eligible upload when full |
+| `POST` | `/api/episodes/:id/spotify/retry` | Retry an upload or status check, or approve a pending replacement |
 | `POST` | `/api/spotify/auth/start` | Start headless Spotify auth |
 | `POST` | `/api/spotify/auth/complete` | Complete headless Spotify auth |
 

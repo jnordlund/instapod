@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type {
@@ -558,6 +558,70 @@ export function cancelSpotifyHeadlessAuth(): SpotifyAuthResult {
     };
 }
 
+export interface SpotifyEpisode {
+    id: string;
+    title: string;
+    createdAt: string;
+}
+
+async function spotifyJson(config: AppConfig, args: string[]): Promise<Record<string, unknown>> {
+    const result = await runSaveToSpotify(config, ["--json", ...args], { timeoutMs: 30_000 });
+    if (!result.ok) throw new Error(normalizeCommandError(args[0], result));
+    if (!result.json || typeof result.json !== "object" || Array.isArray(result.json)) {
+        throw new Error("Invalid response from Save to Spotify.");
+    }
+    return result.json as Record<string, unknown>;
+}
+
+/** Match the CLI's default (last show), then pin subsequent commands to that same show. */
+export async function resolveSpotifyShowId(config: AppConfig): Promise<string | undefined> {
+    const spotify = getSpotifyUploadConfig(config);
+    if (spotify.show_id?.trim()) return spotify.show_id.trim().replace(/^spotify:show:/, "");
+    if (spotify.new_show?.trim()) return undefined;
+    const { shows } = await spotifyJson(config, ["shows"]);
+    if (shows === null || (Array.isArray(shows) && shows.length === 0)) return undefined;
+    const uri = Array.isArray(shows) && shows.at(-1)?.show_uri;
+    if (typeof uri !== "string" || !uri.startsWith("spotify:show:")) {
+        throw new Error("Could not identify the latest Spotify show.");
+    }
+    return uri.slice("spotify:show:".length);
+}
+
+export async function listSpotifyEpisodes(config: AppConfig, showId: string): Promise<SpotifyEpisode[]> {
+    if (!/^[a-zA-Z0-9_-]+$/.test(showId)) throw new Error("Invalid Spotify show ID.");
+    const { episodes } = await spotifyJson(config, ["episodes", "--show-id", showId]);
+    if (!Array.isArray(episodes)) throw new Error("Missing Spotify episode list.");
+    const seen = new Set<string>();
+    return episodes.map(item => {
+        const id = typeof item?.episode_uri === "string" && /^spotify:episode:([a-zA-Z0-9_-]+)$/.exec(item.episode_uri)?.[1];
+        if (!id || seen.has(id)) throw new Error("Invalid Spotify episode list.");
+        seen.add(id);
+        return {
+            id,
+            title: typeof item.title === "string" ? item.title : "",
+            createdAt: typeof item.created_at === "string" ? item.created_at : "",
+        };
+    });
+}
+
+export async function deleteSpotifyEpisode(config: AppConfig, episodeId: string): Promise<void> {
+    const result = await spotifyJson(config, ["episodes", "delete", episodeId]);
+    if (result.status !== "deleted" || result.episode_id !== episodeId) {
+        throw new Error("Spotify did not confirm deletion. Check the show before retrying.");
+    }
+}
+
+/** Check local inputs before giving up an existing slot on Spotify. */
+export function checkSpotifyUploadFiles(config: AppConfig, audio: string): void {
+    const image = config.spotify_upload?.image_path?.trim();
+    const paths = image ? [audio, expandHome(image)] : [audio];
+    for (const path of paths) {
+        accessSync(path, constants.R_OK);
+        const file = statSync(path);
+        if (!file.isFile() || !file.size) throw new Error(`Spotify upload file missing or empty: ${path}`);
+    }
+}
+
 export async function uploadEpisodeToSpotify(
     config: AppConfig,
     input: {
@@ -607,7 +671,7 @@ export async function uploadEpisodeToSpotify(
         uploadedAt: new Date().toISOString(),
         episodeId: findStringValue(result.json, ["episode_id", "episodeId", "id"]),
         episodeUri: findStringValue(result.json, ["episode_uri", "episodeUri", "uri"]),
-        showId: findStringValue(result.json, ["show_id", "showId"]),
+        showId: findStringValue(result.json, ["show_id", "showId", "show_uri"]) ?? spotify.show_id?.trim(),
     };
 
     if (spotify.wait_for_ready) {

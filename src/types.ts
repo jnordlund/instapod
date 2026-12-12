@@ -48,6 +48,8 @@ export interface SpotifyUploadConfig {
     summary?: string;
     image_path?: string;
     wait_for_ready: boolean;
+    episode_limit?: 30 | 60;
+    auto_delete_oldest?: boolean;
 }
 
 export interface ScheduleConfig {
@@ -151,6 +153,8 @@ export interface SpotifyUploadState {
     episodeUri?: string;
     showId?: string;
     readyStatus?: string;
+    awaitingApproval?: boolean;
+    removedAt?: string;
     error?: string;
 }
 
