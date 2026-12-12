@@ -765,6 +765,9 @@ header h1 {
 }
 .stat .label { font-size: 0.8rem; color: var(--text2); margin-bottom: 4px; }
 .stat .value { font-size: 1.4rem; font-weight: 700; }
+@media (max-width: 600px) {
+  .tabs .tab { padding: 10px 4px; font-size: 0.77rem; }
+}
 
 /* Buttons */
 .btn {
