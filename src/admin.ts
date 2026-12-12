@@ -919,46 +919,152 @@ header h1 {
 }
 
 /* Episode list */
-.episode-list { list-style: none; }
-.episode-item {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--border);
+.playlist {
+  --target: 38px;
+  --column-gap: 12px;
+  --spotify-width: 112px;
+  --muted: #a2a8be;
+  padding: 0 17px 5px;
+  line-height: 1.38;
 }
-.episode-item:last-child { border-bottom: none; }
-.episode-info { flex: 1; min-width: 0; }
-.episode-title {
+.episode-grid {
+  display: grid;
+  grid-template-columns: var(--target) minmax(0, 1fr) var(--spotify-width) var(--target);
+  column-gap: var(--column-gap);
+  align-items: center;
+  min-height: 70px;
+}
+.playlist-heading {
+  min-height: 52px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.78rem;
   font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: var(--muted);
+}
+.playlist-heading h2 {
+  grid-column: 1 / 3;
+  color: var(--text);
+  margin: 0;
+  padding-left: 3px;
+  letter-spacing: -0.03em;
+}
+.playlist-heading span { padding-left: 6px; }
+.playlist:has(#spotifyColumn[hidden]) .episode-grid { grid-template-columns: var(--target) minmax(0, 1fr) var(--target); }
+.episode-list { list-style: none; }
+.episode-item + .episode-item { border-top: 1px solid var(--border); }
+.episode-info { padding: 10px 0; overflow-wrap: anywhere; }
+.episode-title {
+  font-size: 0.92rem;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  text-wrap: pretty;
 }
 .episode-meta {
-  font-size: 0.8rem;
-  color: var(--text2);
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 2px;
+  gap: 2px 7px;
+  margin-top: 4px;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
-.episode-actions { display: flex; gap: 6px; flex-shrink: 0; }
-.episode-playback { margin-top: 8px; }
-.episode-playback audio { width: 100%; max-width: 440px; }
+.episode-meta > * + *::before { content: '·'; margin-right: 7px; }
+.episode-list button, .episode-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--target);
+  font: 500 0.8rem/1.35 var(--font);
+  color: var(--muted);
+}
+.episode-list button {
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.episode-list button:disabled { opacity: 0.5; cursor: not-allowed; }
+.episode-list button:focus-visible { outline: 2px solid var(--accent2); outline-offset: 1px; }
+.episode-list svg { width: 16px; height: 16px; flex: none; }
+.episode-play span {
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 33px;
+  border-radius: 50%;
+  background: #292e40;
+  color: var(--text);
+}
+.episode-play svg { width: 14px; height: 14px; fill: currentColor; }
+.episode-play[data-playing="true"] span { background: var(--accent); color: white; }
+.episode-delete { grid-column: -2; }
+.episode-delete svg { width: 17px; height: 17px; }
+.episode-grid .episode-status { justify-content: flex-start; padding: 0 6px; }
+.episode-uploaded svg { color: #5ed69c; stroke-width: 2.6; }
+.episode-grid .episode-progress { color: #ada6ff; }
+.episode-grid .episode-review { color: #f8b759; }
+.episode-review svg:last-child { width: 13px; }
+.episode-review[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.episode-panel:not([hidden]), .episode-playback:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 13px calc(var(--target) + var(--column-gap));
+  color: var(--muted);
+  font-size: 0.81rem;
+}
+.episode-panel { flex-wrap: wrap; }
+.episode-panel > div { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.episode-panel strong { display: block; color: var(--text); font-weight: 600; }
+.episode-panel pre { white-space: pre-wrap; font: inherit; }
+.episode-panel button { border: 1px solid var(--border); padding: 0 12px; color: var(--text); }
+.episode-panel .episode-confirm, .episode-delete[aria-expanded="true"] { color: #ff8587; }
+.episode-panel.episode-undo:not([hidden]) { min-height: 70px; padding: 8px; }
+.episode-undo button { color: #ada6ff; }
+.spotify-retry-issue { color: #f8b759; margin-top: 4px; }
+.episode-playback { flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.episode-playback input { flex: 1; min-width: 0; accent-color: var(--accent2); cursor: pointer; }
+.episode-playback-error:not(:empty) { flex-basis: 100%; }
+.episode-playback-error:empty { display: none; }
 .episode-playback-error, .field-error { color: #fca5a5; font-size: 0.82rem; }
 .form-group [aria-invalid="true"] { border-color: #fca5a5; }
 .import-status { margin-top: 4px; }
-.spotify-failed { color: var(--warning); font-weight: 500; }
-.spotify-progress { color: var(--accent2); }
-.spotify-error-details { margin-top: 8px; font-size: 0.8rem; }
-.spotify-error-details summary { cursor: pointer; color: var(--text2); }
-.spotify-error-details pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 6px; }
-.spotify-retry-issue { color: var(--warning); margin-top: 6px; font-size: 0.8rem; }
-@media (max-width: 700px) {
-  .episode-item { flex-wrap: wrap; }
-  .episode-info { flex-basis: 100%; }
-  .episode-actions { flex-wrap: wrap; }
+@media (hover: hover) and (pointer: fine) {
+  .episode-play:hover span { background: var(--accent); color: white; }
+  .episode-delete:enabled:hover, .episode-confirm:enabled:hover { background: #ef44441a; color: #ff8587; }
+  .episode-review:hover { background: #f59e0b14; }
+  .episode-panel button:enabled:not(.episode-confirm):hover { background: var(--surface2); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .episode-list button:not(:focus-visible) { transition: transform 125ms cubic-bezier(.23, 1, .32, 1); }
+  .episode-list button:enabled:not(:focus-visible):active { transform: scale(.97); }
+}
+@media (pointer: coarse) {
+  .playlist { --target: 44px; }
+  .episode-playback input { height: 44px; }
+}
+@media (max-width: 600px) {
+  .playlist { --column-gap: 5px; --spotify-width: 52px; padding-inline: 8px; }
+  .playlist-heading span { padding: 0; text-align: center; }
+  .episode-grid .episode-status { padding: 0; justify-content: center; gap: 2px; }
+  .episode-status span { display: none; }
+  .episode-title { font-size: 0.86rem; }
+  .episode-meta { font-size: 0.75rem; }
+  .episode-panel:not([hidden]), .episode-playback:not([hidden]) { padding-inline: 8px; }
+  .episode-panel > div { flex-basis: 100%; }
+}
+@media (max-width: 465px) {
+  .playlist { --column-gap: 3px; --spotify-width: 46px; padding-inline: 4px; }
+  .playlist-heading h2 { padding-left: 8px; }
+  .episode-source { order: -1; flex-basis: 100%; }
+  .episode-source::before { display: none; }
+  .episode-play span { width: 29px; height: 29px; }
+}
+@media (max-width: 350px) {
+  .playlist { margin-inline: -12px; --column-gap: 2px; --spotify-width: 44px; }
+  .episode-title { font-size: 0.83rem; }
 }
 
 /* Toast */
@@ -1222,13 +1328,19 @@ header h1 {
 
   <!-- Episodes tab -->
   <div class="tab-content" id="tab-episodes">
-    <div class="card">
-      <h2><span class="icon">🎧</span> Episodes</h2>
-      <ul class="episode-list" id="episodeList">
+    <div class="card playlist">
+      <div class="episode-grid playlist-heading">
+        <h2 id="episodesHeading">Episodes</h2>
+        <span id="spotifyColumn" hidden>Spotify</span>
+      </div>
+      <ul class="episode-list" id="episodeList" aria-labelledby="episodesHeading">
         <li class="empty-state">Loading...</li>
       </ul>
+      <audio id="episodeAudio" preload="none"></audio>
       <div id="episodePlayer" class="episode-playback" hidden>
-        <audio id="episodeAudio" controls preload="none" aria-label="Episode audio" aria-describedby="episodeAudioError"></audio>
+        <span id="episodeElapsed">0:00</span>
+        <input type="range" id="episodeSeek" min="0" value="0" aria-label="Playback position">
+        <span id="episodeDuration"></span>
         <div id="episodeAudioError" class="episode-playback-error" role="status"></div>
       </div>
     </div>
@@ -1649,13 +1761,45 @@ function formatLogTimestamp(iso) {
   return d.toLocaleDateString('sv-SE') + ' ' + d.toLocaleTimeString('sv-SE', { hour12: false });
 }
 
-function formatSpotifyEpisodeStatus(spotify, job) {
-  if (job?.status === 'queued') return 'Spotify retry queued';
-  if (job?.status === 'running') return job.mode === 'status' ? 'Checking Spotify status…' : 'Uploading to Spotify…';
-  if (!spotify) return '';
-  if (spotify.error) return spotify.episodeUri || spotify.episodeId ? 'Spotify status check failed' : 'Spotify upload failed';
-  if (spotify.uploadedAt || spotify.episodeUri || spotify.episodeId) return 'Spotify uploaded';
-  return '';
+function episodeDate(iso) {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return '';
+  const year = d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
+  const date = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year });
+  return \`<time datetime="\${d.toISOString()}" title="\${formatLogTimestamp(d)}">\${date}</time>\`;
+}
+
+const episodeIcons = {
+  play: 'M6 4.8 Q6 3.2 7.5 4 L20 11 Q21.5 12 20 13 L7.5 20 Q6 20.8 6 19.2Z',
+  pause: 'M6 5h4v14H6z M14 5h4v14h-4z',
+  trash: 'M3 6h18 M9 6V3h6v3 M5 6l1 14q0 1 1 1h10q1 0 1-1l1-14 M10 10v7 M14 10v7',
+  check: 'M5 12l4 4 10-10',
+  chevron: 'M6 9l6 6 6-6',
+  alert: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 7v6 M12 17h.01',
+  removed: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M8 12h8',
+  clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2',
+  upload: 'M12 16V3 M6 9l6-6 6 6 M4 15v5h16v-5',
+  retry: 'M3 4v6h6 M3 10a9 9 0 1 1 1 7',
+};
+
+function episodeIcon(name) {
+  return \`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="\${episodeIcons[name]}"/></svg>\`;
+}
+
+function spotifyEpisodeStatus(spotify, job) {
+  if (job?.status === 'queued') return { label: 'Queued', title: 'Spotify retry queued', icon: 'clock' };
+  if (job?.status === 'running') return job.mode === 'status'
+    ? { label: 'Checking', title: 'Checking Spotify status', icon: 'retry' }
+    : { label: 'Uploading', title: 'Uploading to Spotify', icon: 'upload' };
+  if (!spotify) return null;
+  if (spotify.error) return spotify.episodeUri || spotify.episodeId
+    ? { label: 'Unverified', title: 'Spotify status check failed', icon: 'alert', action: 'Retry status check' }
+    : { label: 'Failed', title: 'Spotify upload failed', icon: 'alert', action: 'Retry upload' };
+  if (spotify.uploadedAt || spotify.episodeUri || spotify.episodeId) {
+    return { label: 'Uploaded', title: 'Spotify uploaded', icon: 'check' };
+  }
+  return null;
 }
 
 // ── API calls ──
@@ -1778,13 +1922,93 @@ async function loadStatus() {
 }
 
 let lastEpisodePayload = '';
+let episodesById = new Map();
 let episodeRequestVersion = 0;
 let playingEpisodeId = null;
+const episodeList = document.getElementById('episodeList');
 const episodePlayer = document.getElementById('episodePlayer');
 const episodeAudio = document.getElementById('episodeAudio');
 const episodeAudioError = document.getElementById('episodeAudioError');
-episodeAudio.addEventListener('error', () => {
-  if (playingEpisodeId !== null) episodeAudioError.textContent = 'Could not load episode audio. It may be missing or your session may have expired.';
+const episodeSeek = document.getElementById('episodeSeek');
+const pendingDeletes = new Map();
+
+function renderSpotifyStatus(ep, id, status) {
+  if (!status) return '';
+  const content = episodeIcon(status.icon) + '<span>' + status.label + '</span>';
+  if (status.action) {
+    return \`<button class="episode-status episode-review" title="\${status.title}" aria-label="\${status.label} · \${status.title}"
+      aria-describedby="title-\${id}" aria-expanded="false" aria-controls="spotify-\${id}"
+      onclick="toggleEpisodePanel(this)">\${content}\${episodeIcon('chevron')}</button>\`;
+  }
+  const tone = ep.spotifyRetry ? 'episode-progress' : status.icon === 'check' ? 'episode-uploaded' : '';
+  return \`<span class="episode-status \${tone}" role="status" title="\${status.title}" aria-label="\${status.title}">\${content}</span>\`;
+}
+
+function renderEpisode(ep) {
+  const id = encodeURIComponent(ep.bookmarkId);
+  if (pendingDeletes.has(id)) {
+    return \`<li class="episode-item episode-panel episode-undo" id="pending-\${id}">
+      <div role="status">Deleting “\${escapeHtml(ep.title)}” from Instapod…</div>
+      <button onclick="undoEpisodeDelete(this.dataset.episodeId)" data-episode-id="\${id}"
+        \${pendingDeletes.get(id) === null ? 'disabled' : ''}>Undo</button>
+    </li>\`;
+  }
+  const status = spotifyEpisodeStatus(ep.spotify, ep.spotifyRetry);
+  return \`<li class="episode-item" id="episode-\${id}">
+    <div class="episode-grid">
+      <button class="episode-play" data-episode-id="\${id}" aria-label="Play episode" title="Play episode"
+        aria-describedby="title-\${id}" onclick="playEpisode(this)"><span>\${episodeIcon('play')}</span></button>
+      <div class="episode-info">
+        <div class="episode-title" id="title-\${id}">\${escapeHtml(ep.title)}</div>
+        <div class="episode-meta">
+          <span>\${formatDuration(ep.duration)}</span>
+          \${ep.source ? '<span class="episode-source">' + escapeHtml(ep.source) + '</span>' : ''}
+          \${episodeDate(ep.pubDate)}
+        </div>
+      </div>
+      \${renderSpotifyStatus(ep, id, status)}
+      <button class="episode-delete" aria-label="Delete episode" title="Delete episode" aria-describedby="title-\${id}"
+        aria-expanded="false" aria-controls="delete-\${id}" onclick="toggleEpisodePanel(this)"
+        \${ep.spotifyRetry ? 'disabled' : ''}>\${episodeIcon('trash')}</button>
+    </div>
+    \${status?.action ? \`<div class="episode-panel" id="spotify-\${id}" hidden>
+      <div>
+        <strong>\${status.title}</strong>
+        \${ep.spotify.error ? '<pre>' + escapeHtml(ep.spotify.error) + '</pre>' : ''}
+        \${ep.spotifyRetryIssue ? '<div class="spotify-retry-issue">' + escapeHtml(ep.spotifyRetryIssue) + '</div>' : ''}
+      </div>
+      <button data-episode-id="\${id}" onclick="retrySpotifyEpisode(this)" \${ep.spotifyRetryIssue ? 'disabled' : ''}>
+        \${episodeIcon('retry')}\${status.action}
+      </button>
+    </div>\` : ''}
+    <div class="episode-panel" id="delete-\${id}" hidden>
+      <div><strong>Delete from Instapod?</strong>This removes the audio file and RSS entry.</div>
+      <button onclick="closeEpisodePanel()">Cancel</button>
+      <button class="episode-confirm" data-episode-id="\${id}" onclick="scheduleEpisodeDelete(this.dataset.episodeId)">Delete episode</button>
+    </div>
+  </li>\`;
+}
+
+function closeEpisodePanel(restoreFocus = true) {
+  const current = episodeList.querySelector('[aria-expanded="true"]');
+  if (!current) return;
+  document.getElementById(current.getAttribute('aria-controls')).hidden = true;
+  current.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) current.focus({ preventScroll: true });
+}
+
+function toggleEpisodePanel(button) {
+  const panel = document.getElementById(button.getAttribute('aria-controls'));
+  const opening = panel.hidden;
+  closeEpisodePanel(!opening);
+  if (!opening) return;
+  panel.hidden = false;
+  button.setAttribute('aria-expanded', 'true');
+  panel.querySelector('button:enabled')?.focus({ preventScroll: true });
+}
+
+episodeList.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeEpisodePanel();
 });
 
 async function loadEpisodes() {
@@ -1797,36 +2021,20 @@ async function loadEpisodes() {
     const payload = JSON.stringify(episodes);
     if (payload === lastEpisodePayload) return;
     lastEpisodePayload = payload;
-    const list = document.getElementById('episodeList');
-    const openDetails = new Set(Array.from(list.querySelectorAll('details[open]')).map(el => el.dataset.episodeId));
-
-    if (episodes.length === 0) {
-      list.innerHTML = '<li class="empty-state">No episodes yet. Tag an article in Instapaper to get started.</li>';
-      attachEpisodePlayer();
-      return;
+    episodesById = new Map(episodes.map(ep => [ep.bookmarkId, ep]));
+    const expandedId = episodeList.querySelector('[aria-expanded="true"]')?.getAttribute('aria-controls');
+    document.getElementById('spotifyColumn').hidden = !episodes.some(ep => ep.spotify || ep.spotifyRetry);
+    episodeList.innerHTML = episodes.length
+      ? episodes.map(renderEpisode).join('')
+      : '<li class="empty-state">No episodes yet. Tag an article in Instapaper to get started.</li>';
+    if (expandedId) {
+      const panel = document.getElementById(expandedId);
+      const button = panel?.closest('li').querySelector('[aria-controls="' + expandedId + '"]');
+      if (button && !button.disabled) {
+        panel.hidden = false;
+        button.setAttribute('aria-expanded', 'true');
+      }
     }
-
-    list.innerHTML = episodes.map(ep => \`
-      <li class="episode-item">
-        <div class="episode-info">
-          <div class="episode-title">\${escapeHtml(ep.title)}</div>
-          <div class="episode-meta">
-            <span>⏱ \${formatDuration(ep.duration)}</span>
-            <span>📅 \${formatDate(ep.pubDate)}</span>
-            <span>🔗 \${escapeHtml(ep.source || '')}</span>
-            <span class="\${ep.spotifyRetry ? 'spotify-progress' : ep.spotify?.error ? 'spotify-failed' : ''}" role="status">\${ep.spotify?.error && !ep.spotifyRetry ? '<span aria-hidden="true">⚠</span> ' : ''}\${escapeHtml(formatSpotifyEpisodeStatus(ep.spotify, ep.spotifyRetry))}</span>
-          </div>
-          \${ep.spotify?.error ? '<details class="spotify-error-details" data-episode-id="' + encodeURIComponent(ep.bookmarkId) + '"' + (openDetails.has(encodeURIComponent(ep.bookmarkId)) ? ' open' : '') + '><summary>Show error details</summary><pre>' + escapeHtml(ep.spotify.error) + '</pre></details>' : ''}
-          \${ep.spotifyRetryIssue ? '<div class="spotify-retry-issue">' + escapeHtml(ep.spotifyRetryIssue) + '</div>' : ''}
-          <div class="episode-playback-slot" data-episode-id="\${encodeURIComponent(ep.bookmarkId)}"></div>
-        </div>
-        <div class="episode-actions">
-          \${ep.spotify?.error ? '<button class="btn btn-primary btn-sm" data-episode-id="' + encodeURIComponent(ep.bookmarkId) + '" data-status-only="' + Boolean(ep.spotify.episodeId || ep.spotify.episodeUri) + '" onclick="retrySpotifyEpisode(this)"' + (ep.spotifyRetry || ep.spotifyRetryIssue ? ' disabled' : '') + '>' + (ep.spotifyRetry ? 'Retry in progress…' : ep.spotify.episodeId || ep.spotify.episodeUri ? 'Retry Spotify status check' : 'Retry Spotify upload') + '</button>' : ''}
-          <button class="btn btn-ghost btn-sm" aria-label="Play episode" data-episode-id="\${encodeURIComponent(ep.bookmarkId)}" onclick="playEpisode(this)">▶</button>
-          <button class="btn btn-danger btn-sm" aria-label="Delete episode" data-episode-id="\${encodeURIComponent(ep.bookmarkId)}" onclick="deleteEpisode(decodeURIComponent(this.dataset.episodeId), this)" \${ep.spotifyRetry ? 'disabled' : ''}>✕</button>
-        </div>
-      </li>
-    \`).join('');
     attachEpisodePlayer();
   } catch (e) {
     console.error('Failed to load episodes:', e);
@@ -1950,38 +2158,82 @@ const ttsSettings = document.getElementById('tts-settings');
 const setupFieldId = path => 'setup-' + path.replaceAll('.', '-');
 setupPanel.addEventListener('input', clearEditedFieldError);
 
+function syncPlayButton() {
+  if (playingEpisodeId === null) return;
+  const playing = !episodeAudio.paused && !episodeAudio.error;
+  const button = document.getElementById('episode-' + playingEpisodeId)?.querySelector('.episode-play');
+  if (!button) return;
+  button.dataset.playing = String(playing);
+  button.title = playing ? 'Pause episode' : 'Play episode';
+  button.setAttribute('aria-label', button.title);
+  button.firstElementChild.innerHTML = episodeIcon(playing ? 'pause' : 'play');
+}
+
+function syncPlaybackTime() {
+  if (playingEpisodeId === null) return;
+  const duration = episodeAudio.duration;
+  episodeSeek.disabled = !Number.isFinite(duration);
+  episodeSeek.max = episodeSeek.disabled ? 0 : Math.floor(duration);
+  episodeSeek.value = Math.floor(episodeAudio.currentTime);
+  const elapsed = formatDuration(Number(episodeSeek.value));
+  episodeSeek.setAttribute('aria-valuetext', elapsed);
+  episodePlayer.querySelector('#episodeElapsed').textContent = elapsed;
+  episodePlayer.querySelector('#episodeDuration').textContent = episodeSeek.disabled ? '—' : formatDuration(Number(episodeSeek.max));
+}
+
+episodeSeek.addEventListener('input', () => { episodeAudio.currentTime = Number(episodeSeek.value); });
+episodeAudio.addEventListener('timeupdate', syncPlaybackTime);
+episodeAudio.addEventListener('durationchange', syncPlaybackTime);
+episodeAudio.addEventListener('play', syncPlayButton);
+episodeAudio.addEventListener('pause', syncPlayButton);
+episodeAudio.addEventListener('error', () => {
+  if (playingEpisodeId === null) return;
+  syncPlayButton();
+  episodeAudioError.textContent = 'Could not load episode audio. It may be missing or your session may have expired.';
+});
+
+// Only move the controls. Keep the audio element mounted when polling replaces the list.
 function attachEpisodePlayer() {
   if (playingEpisodeId === null) return;
-  const slot = Array.from(document.querySelectorAll('.episode-playback-slot'))
-    .find(el => el.dataset.episodeId === playingEpisodeId);
-  if (slot) {
-    slot.append(episodePlayer);
+  const row = document.getElementById('episode-' + playingEpisodeId);
+  if (row) {
+    row.querySelector('.episode-grid').after(episodePlayer);
     episodePlayer.hidden = false;
+    syncPlayButton();
+    syncPlaybackTime();
     return;
   }
   playingEpisodeId = null;
+  episodePlayer.hidden = true;
+  episodeList.after(episodePlayer);
   episodeAudio.removeAttribute('src');
   episodeAudio.load();
-  episodePlayer.hidden = true;
 }
 
 function playEpisode(button) {
   const id = button.dataset.episodeId;
   episodeAudioError.textContent = '';
   if (playingEpisodeId !== id || episodeAudio.error) {
+    episodeAudio.pause();
+    syncPlayButton();
     playingEpisodeId = id;
-    attachEpisodePlayer();
     episodeAudio.src = '/api/episodes/' + id + '/audio';
+    attachEpisodePlayer();
+  } else if (!episodeAudio.paused) {
+    episodeAudio.pause();
+    return;
   }
   episodeAudio.play().catch(error => {
     if (playingEpisodeId === id && error.name === 'NotAllowedError') {
-      episodeAudioError.textContent = 'Use the audio controls to start playback.';
+      episodeAudioError.textContent = 'Playback was blocked. Press play to try again.';
     }
   });
 }
 
 async function retrySpotifyEpisode(btn) {
-  const statusOnly = btn.dataset.statusOnly === 'true';
+  const ep = episodesById.get(decodeURIComponent(btn.dataset.episodeId));
+  if (!ep?.spotify) return;
+  const statusOnly = ep.spotify.episodeId || ep.spotify.episodeUri;
   if (!statusOnly && !confirm('The previous upload may have succeeded. Retrying could create a duplicate Spotify episode. Continue?')) return;
   btn.disabled = true;
   try {
@@ -2000,23 +2252,50 @@ async function retrySpotifyEpisode(btn) {
   }
 }
 
-async function deleteEpisode(id, btn) {
-  if (!confirm('Delete this episode?')) return;
-  btn.disabled = true;
+// The API permanently removes the MP3. Allow Undo before sending the request.
+function scheduleEpisodeDelete(id) {
+  const episode = episodesById.get(decodeURIComponent(id));
+  if (!episode || episode.spotifyRetry || pendingDeletes.has(id)) return;
+  pendingDeletes.set(id, setTimeout(() => deleteEpisode(id), 5000));
+  document.getElementById('episode-' + id).outerHTML = renderEpisode(episode);
+  if (playingEpisodeId === id) attachEpisodePlayer();
+  document.getElementById('pending-' + id).querySelector('button').focus({ preventScroll: true });
+}
+
+function undoEpisodeDelete(id) {
+  const timer = pendingDeletes.get(id);
+  if (timer == null) return;
+  clearTimeout(timer);
+  restoreEpisode(id);
+}
+
+function restoreEpisode(id) {
+  pendingDeletes.delete(id);
+  const row = document.getElementById('pending-' + id);
+  if (!row) return;
+  row.outerHTML = renderEpisode(episodesById.get(decodeURIComponent(id)));
+  document.getElementById('episode-' + id).querySelector('.episode-delete').focus({ preventScroll: true });
+}
+
+async function deleteEpisode(id) {
+  const row = document.getElementById('pending-' + id);
+  if (!row) {
+    pendingDeletes.delete(id);
+    return;
+  }
+  pendingDeletes.set(id, null);
+  row.querySelector('button').disabled = true;
   try {
-    const r = await apiFetch('/api/episodes/' + encodeURIComponent(id), { method: 'DELETE' });
-    if (r.ok) {
-      showToast('Episode deleted');
-      loadEpisodes();
-      loadStatus();
-    } else {
-      const data = await r.json();
-      showToast(data.error || 'Failed to delete', 'error');
-      btn.disabled = false;
-    }
+    const r = await apiFetch('/api/episodes/' + id, { method: 'DELETE' });
+    if (!r.ok) throw new Error((await r.json()).error || 'Failed to delete');
+    pendingDeletes.delete(id);
+    document.getElementById('pending-' + id)?.remove();
+    showToast('Episode deleted');
+    loadStatus();
+    loadEpisodes();
   } catch (e) {
-    showToast('Network error', 'error');
-    btn.disabled = false;
+    restoreEpisode(id);
+    if (e.message !== 'auth') showToast(e.message || 'Network error', 'error');
   }
 }
 

@@ -215,6 +215,8 @@ spotify_upload:
 
 If `show_id` is empty, you can set `new_show` to create/use a named show. If both are empty, the CLI uses its most recent show or creates one.
 
+In **Episodes**, select **Failed** to see the error and retry an upload, or **Unverified** to retry a status check without uploading again. On small screens, tap the warning icon. The trash button deletes the local MP3 and RSS entry. After confirming, you have five seconds to select **Undo** before Instapod sends the deletion request.
+
 ## API endpoints
 
 | Method | Path | Description |
