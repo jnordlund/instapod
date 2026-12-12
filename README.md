@@ -4,15 +4,18 @@ Convert your [Instapaper](https://www.instapaper.com/) articles into a personal 
 
 ## Screenshots
 
-### Landing page
-
-![Instapod landing page](assets/screenshots/landing.png)
+All screenshots use fictional data.
 
 ### Admin dashboard
 
-The dashboard below uses fictional English demo data.
+![Episodes tab with one of six episodes playing and 24 Spotify slots available](assets/screenshots/admin-episodes.png)
 
-![Instapod admin dashboard showing five sample episodes](assets/screenshots/admin-episodes.png)
+<details>
+<summary>Landing page</summary>
+
+![Instapod landing page with the Open admin button](assets/screenshots/landing.png)
+
+</details>
 
 ## How it works
 
@@ -194,6 +197,8 @@ Short setup:
 3. Use **Authenticate** and complete the browser login flow
 4. Enable **Upload new episodes to Spotify**
 5. Set `show_id` or `new_show`, then save the configuration
+
+![Spotify Upload settings with a 30-episode limit and automatic deletion turned off](assets/screenshots/admin-spotify.png)
 
 Under **Configuration → Spotify Upload**, click **Check for updates** to compare the installed CLI with the latest release. Instapod runs `save-to-spotify --json update --check` and checks [GitHub Releases](https://github.com/spotify/save-to-spotify/releases) directly if the CLI is missing or cannot report the latest version. Checking leaves the installation unchanged. Click **Update CLI** to install an available update.
 
