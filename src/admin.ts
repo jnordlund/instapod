@@ -934,49 +934,133 @@ header h1 {
   font-weight: 500;
 }
 .checkbox-row input { width: 16px; height: 16px; }
-.inline-status {
-  grid-column: 1 / -1;
-  min-width: 0;
-  padding: 12px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+/* Spotify settings */
+.spotify-card { --muted: #a7aec4; --target: 36px; overflow-wrap: anywhere; }
+.spotify-card [hidden] { display: none; }
+.spotify-heading, .spotify-release, .spotify-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
-.spotify-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.spotify-row + .spotify-row { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; }
-.spotify-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.spotify-release { display: flex; flex-wrap: wrap; column-gap: 10px; }
-.spotify-release span:empty { display: none; }
-.spotify-row a { color: var(--accent2); text-underline-offset: 2px; }
-#spotifyVersionDetail[data-state="available"] { color: var(--warning); }
-#spotifyVersionDetail[data-state="error"] { color: var(--danger); }
-.inline-status .main {
-  font-weight: 600;
+.spotify-heading { flex-wrap: wrap; }
+.spotify-heading h2 { margin: 0; line-height: 1.3; letter-spacing: -0.025em; }
+.spotify-mark { flex: none; width: 38px; height: 38px; }
+#spotifyStatus { flex: 1 1 140px; min-width: 0; }
+#spotifyStatusMain, .spotify-version, #spotifyStatusDetail, #spotifyCliPathHint {
+  font-size: 0.81rem;
+  line-height: 1.45;
+  color: var(--muted);
 }
-.spotify-row.status-ok .main {
-  color: var(--success);
+#spotifyStatusMain { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+#spotifyStatusMain::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+#spotifyStatus.status-ok #spotifyStatusMain { color: #5ed69c; }
+#spotifyStatusDetail:not(:empty) { margin-top: 10px; }
+.spotify-release {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin: 16px 0 0;
+  padding: 14px 0;
+  border-block: 1px solid var(--border);
 }
-.inline-status .detail {
-  color: var(--text2);
-  font-size: 0.78rem;
-  margin-top: 2px;
-  overflow-wrap: anywhere;
+.spotify-cli {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-height: var(--target);
 }
-.auth-panel {
-  display: none;
-  grid-column: 1 / -1;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
+.spotify-release a {
+  color: inherit;
+  font-size: 0.92rem;
+  font-weight: 550;
+  line-height: 1.35;
+  text-decoration: none;
 }
-.auth-panel.active { display: block; }
-.auth-url {
-  display: block;
-  margin-bottom: 10px;
-  color: var(--accent2);
-  word-break: break-all;
+.spotify-release a::after { content: ''; position: absolute; inset: 0; }
+.spotify-release a svg { width: 13px; height: 13px; vertical-align: -1px; color: var(--muted); }
+.spotify-version { font-weight: 400; font-variant-numeric: tabular-nums; }
+#spotifyVersion:not(:empty) + #spotifyVersionDetail:not(:empty)::before { content: '·'; margin: 0 6px; color: var(--muted); }
+#spotifyVersionDetail[data-state="available"] { color: #f8b759; }
+#spotifyVersionDetail[data-state="error"], #spotifyStatus.status-error #spotifyStatusMain { color: #ff999c; }
+.spotify-actions { flex-wrap: wrap; gap: 8px; }
+.spotify-card :is(button, summary) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--target);
+  padding: 0 12px;
+  gap: 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  touch-action: manipulation;
+  font: 550 0.84rem/1.35 var(--font);
 }
+.spotify-card button:disabled { opacity: 0.6; cursor: default; }
+.spotify-card :is(button, summary, a):focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+.spotify-card .spotify-primary { background: #6157e8; color: white; }
+#spotifyCheckBtn { background: #8b83ff1c; color: #c1bdff; }
+.spotify-card summary { list-style: none; }
+.spotify-card summary::-webkit-details-marker { display: none; }
+.spotify-options { position: relative; }
+.spotify-options summary { width: var(--target); padding: 0; color: var(--muted); }
+.spotify-options[open] summary { background: var(--surface2); color: var(--text); }
+.spotify-options > div {
+  position: absolute;
+  z-index: 2;
+  inset: calc(100% + 6px) 0 auto auto;
+  width: min(208px, 70vw);
+  padding: 5px;
+  background: var(--surface2);
+  border: 1px solid #393e52;
+  border-radius: 12px;
+  box-shadow: 0 10px 28px #0005;
+}
+.spotify-options button { width: 100%; justify-content: flex-start; font-weight: 500; }
+.spotify-card .spotify-switch { justify-content: space-between; min-height: var(--target); }
+.spotify-card .spotify-switch input { order: 1; }
+.spotify-card .form-group, .spotify-card .form-group > * { min-width: 0; }
+.spotify-card .form-group label { text-transform: none; letter-spacing: 0; font-size: 0.84rem; color: #c4c9d9; }
+.spotify-card .form-help { color: var(--muted); line-height: 1.5; }
+#spotifyCliPathHint:empty { display: none; }
+.spotify-advanced { grid-column: 1 / -1; border-top: 1px solid var(--border); padding-top: 10px; }
+.spotify-advanced summary { width: 100%; justify-content: space-between; padding: 0; color: var(--muted); }
+.spotify-advanced[open] svg { transform: rotate(180deg); }
+.spotify-advanced .form-grid { margin-top: 12px; align-items: end; }
+@media (max-width: 600px), (pointer: coarse) {
+  .spotify-card { --target: 44px; }
+  .spotify-card .form-group :is(input, textarea, select) { min-height: 44px; font-size: 1rem; }
+}
+@media (max-width: 600px) {
+  .spotify-card { padding: 18px; }
+  .spotify-actions:has(#spotifyInstallBtn:not([hidden])) { flex-basis: 100%; }
+  .spotify-actions button { flex: auto; }
+}
+@media (max-width: 480px) {
+  #spotifyAuthBtn { order: 1; flex-basis: 100%; }
+}
+@media (max-width: 365px) {
+  .spotify-actions { flex-basis: 100%; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .spotify-options :is(summary, button:enabled):hover { background: #ffffff0f; }
+  .spotify-release a:hover, .spotify-advanced summary:hover { color: #c1bdff; }
+  #spotifyCheckBtn:enabled:hover { background: #8b83ff30; }
+  .spotify-primary:enabled:hover { background: var(--accent); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spotify-card :is(button, summary), .spotify-switch input::before { transition: transform 140ms cubic-bezier(.23, 1, .32, 1); }
+  .spotify-card :is(button:enabled, summary):active:not(:focus-visible) { transform: scale(.97); }
+  .spotify-switch input:focus-visible::before { transition: none; }
+}
+.auth-panel { display: none; margin-top: 12px; gap: 12px; }
+.auth-panel.active { display: grid; }
+.auth-panel a { display: flex; align-items: center; min-height: var(--target); color: #c1bdff; font-size: 0.9rem; }
+.auth-panel textarea { width: 100%; resize: vertical; }
+.auth-panel > div:last-child { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 
 /* Episode list */
 .playlist {
@@ -1593,86 +1677,83 @@ header h1 {
     </div>
 
     <!-- Spotify Upload -->
-    <div class="card">
-      <h2><span class="icon">♫</span> Spotify Upload</h2>
-      <div class="form-grid">
-        <div class="inline-status">
-          <div class="spotify-row" id="spotifyStatus">
-            <div role="status">
-              <div class="main" id="spotifyStatusMain">Checking Spotify...</div>
-              <div class="detail" id="spotifyStatusDetail">—</div>
-            </div>
-            <div class="spotify-actions">
-              <button type="button" class="btn btn-ghost btn-sm" onclick="loadSpotifyStatus(); loadSpotifyCapacity()" id="spotifyRefreshBtn">Refresh</button>
-              <button type="button" class="btn btn-ghost btn-sm" onclick="startSpotifyAuth()" id="spotifyAuthBtn">Authenticate</button>
-            </div>
-          </div>
-          <div class="spotify-row">
-            <div>
-              <div class="main" id="spotifyVersion">Save to Spotify</div>
-              <div class="detail spotify-release">
-                <span id="spotifyVersionDetail" role="status"></span>
-                <a href="https://github.com/spotify/save-to-spotify/releases" target="_blank" rel="noopener noreferrer">GitHub releases</a>
-              </div>
-            </div>
-            <div class="spotify-actions">
-              <button type="button" class="btn btn-ghost btn-sm" onclick="loadSpotifyStatus(true)" id="spotifyCheckBtn" disabled>Check for updates</button>
-              <button type="button" class="btn btn-primary btn-sm" onclick="installSpotify()" id="spotifyInstallBtn" disabled>Install CLI</button>
-            </div>
-          </div>
+    <div class="card spotify-card">
+      <div class="spotify-heading">
+        <svg class="spotify-mark" viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="20" fill="#1ed760"/>
+          <g fill="none" stroke="#10131a" stroke-linecap="round">
+            <path d="M8 14Q21 10 32.5 16.4" stroke-width="3.3"/>
+            <path d="M9.6 20Q20 16.5 30 22.2" stroke-width="2.8"/>
+            <path d="M11 25.8Q20.2 23 28 27.5" stroke-width="2.4"/>
+          </g>
+        </svg>
+        <div id="spotifyStatus">
+          <h2>Spotify Upload</h2>
+          <div id="spotifyStatusMain" role="status">Checking…</div>
         </div>
-
-        <div class="auth-panel" id="spotifyAuthPanel">
-          <label class="form-group" style="display:block;">
-            <span style="display:block;color:var(--text2);font-size:0.78rem;font-weight:500;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;">Auth URL</span>
-            <a href="#" target="_blank" rel="noreferrer" id="spotifyAuthUrl" class="auth-url">—</a>
-          </label>
-          <div class="form-group full">
-            <label>Redirect URL</label>
-            <textarea id="spotifyRedirectUrl" rows="3" placeholder="Paste redirect URL here"></textarea>
+        <button type="button" class="spotify-primary" onclick="startSpotifyAuth()" id="spotifyAuthBtn" hidden>Authenticate</button>
+        <details class="spotify-options" id="spotifyOptions">
+          <summary aria-label="More Spotify options" title="More Spotify options">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/>
+            </svg>
+          </summary>
+          <div>
+            <button type="button" onclick="loadSpotifyStatus(); loadSpotifyCapacity()" id="spotifyRefreshBtn">Refresh status</button>
+            <button type="button" onclick="startSpotifyAuth()" id="spotifyReconnectBtn" hidden>Reconnect Spotify</button>
+            <button type="button" onclick="installSpotify()" id="spotifyReinstallBtn" hidden>Reinstall CLI</button>
           </div>
-          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;">
-            <button type="button" class="btn btn-ghost btn-sm" onclick="cancelSpotifyAuth()">Cancel</button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="completeSpotifyAuth()" id="spotifyCompleteAuthBtn">Complete Auth</button>
-          </div>
-        </div>
-
-        <div class="form-group full" style="align-items:flex-start;">
-          <label class="checkbox-row">
-            <input type="checkbox" id="cfg-spotify-enabled">
-            Upload new episodes to Spotify
-          </label>
-        </div>
+        </details>
+      </div>
+      <div id="spotifyStatusDetail" role="status"></div>
+      <div class="auth-panel" id="spotifyAuthPanel">
+        <a target="_blank" rel="noreferrer" id="spotifyAuthUrl">Open Spotify login ↗</a>
         <div class="form-group">
-          <label>CLI Path</label>
-          <input type="text" id="cfg-spotify-cli_path" placeholder="save-to-spotify">
+          <label for="spotifyRedirectUrl">Redirect URL</label>
+          <textarea id="spotifyRedirectUrl" rows="2" placeholder="Paste the redirect URL here"></textarea>
         </div>
-        <div class="form-group">
-          <label>Language</label>
-          <input type="text" id="cfg-spotify-language" placeholder="sv">
+        <div>
+          <button type="button" onclick="cancelSpotifyAuth()">Cancel</button>
+          <button type="button" class="spotify-primary" onclick="completeSpotifyAuth()" id="spotifyCompleteAuthBtn">Complete Auth</button>
         </div>
+      </div>
+      <div class="spotify-release">
+        <div class="spotify-cli">
+          <a href="https://github.com/spotify/save-to-spotify/releases" target="_blank" rel="noopener noreferrer"
+            aria-label="Save to Spotify · GitHub releases" title="GitHub releases" aria-describedby="spotifyReleaseStatus">
+            Save to Spotify
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 12 12 4M4.5 4H12v7.5"/>
+            </svg>
+          </a>
+          <span class="spotify-version" id="spotifyReleaseStatus" role="status"><span id="spotifyVersion"></span><span id="spotifyVersionDetail"></span></span>
+        </div>
+        <div class="spotify-actions">
+          <button type="button" onclick="loadSpotifyStatus(true)" id="spotifyCheckBtn" disabled>Check for updates</button>
+          <button type="button" class="spotify-primary" onclick="installSpotify()" id="spotifyInstallBtn" hidden>Install CLI</button>
+        </div>
+      </div>
+      <div class="form-grid" style="margin-top:10px">
+        <label class="spotify-switch" style="grid-column:1/-1">
+          Upload new episodes to Spotify
+          <input type="checkbox" id="cfg-spotify-enabled" role="switch">
+        </label>
         <div class="form-group">
-          <label>Show ID / URI</label>
+          <label for="cfg-spotify-show_id">Show ID or URI</label>
           <input type="text" id="cfg-spotify-show_id" placeholder="spotify:show:...">
         </div>
         <div class="form-group">
-          <label>New Show Title</label>
+          <label for="cfg-spotify-new_show">New show title</label>
           <input type="text" id="cfg-spotify-new_show" placeholder="Mina Artiklar">
         </div>
-        <div class="form-group full">
-          <label>Summary Template</label>
-          <input type="text" id="cfg-spotify-summary" placeholder="Artikel från {{source}}">
-          <div class="form-help">Available placeholders: <code>{{title}}</code>, <code>{{source}}</code>.</div>
+        <div class="form-group">
+          <label for="cfg-spotify-language">Language</label>
+          <input type="text" id="cfg-spotify-language" placeholder="sv">
         </div>
         <div class="form-group">
-          <label>Cover Image Path</label>
-          <input type="text" id="cfg-spotify-image_path" placeholder="/data/cover.png">
-        </div>
-        <div class="form-group" style="align-items:flex-start;justify-content:end;">
-          <label class="checkbox-row">
-            <input type="checkbox" id="cfg-spotify-wait_for_ready">
-            Wait until ready
-          </label>
+          <label for="cfg-spotify-summary">Summary template</label>
+          <input type="text" id="cfg-spotify-summary" placeholder="Artikel från {{source}}">
+          <div class="form-help">Available placeholders: <code>{{title}}</code>, <code>{{source}}</code>.</div>
         </div>
         <div class="spotify-limit">
           <div class="form-group">
@@ -1691,6 +1772,25 @@ header h1 {
             <div class="form-help" id="spotifyModeHelp"></div>
           </div>
         </div>
+        <details class="spotify-advanced">
+          <summary>Advanced settings
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 6 4.5 4.5L12.5 6"/></svg>
+          </summary>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="cfg-spotify-cli_path">CLI path</label>
+              <input type="text" id="cfg-spotify-cli_path" placeholder="save-to-spotify" aria-describedby="spotifyCliPathHint">
+              <span id="spotifyCliPathHint"></span>
+            </div>
+            <div class="form-group">
+              <label for="cfg-spotify-image_path">Cover image path</label>
+              <input type="text" id="cfg-spotify-image_path" placeholder="/data/cover.png">
+            </div>
+            <label class="spotify-switch">Wait until ready
+              <input type="checkbox" role="switch" id="cfg-spotify-wait_for_ready">
+            </label>
+          </div>
+        </details>
       </div>
     </div>
 
@@ -2515,15 +2615,29 @@ async function loadSpotifyCapacity() {
   }
 }
 
-function setSpotifyStatus(main, detail, variant = '') {
+const spotifyOptions = document.getElementById('spotifyOptions');
+function closeSpotifyOptions() {
+  spotifyOptions.open = false;
+  spotifyOptions.querySelector('summary').focus({ preventScroll: true });
+}
+spotifyOptions.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && spotifyOptions.open) closeSpotifyOptions();
+});
+spotifyOptions.addEventListener('click', event => {
+  if (event.target.closest('button')) closeSpotifyOptions();
+});
+for (const name of ['click', 'focusin']) {
+  document.addEventListener(name, event => {
+    if (spotifyOptions.open && !spotifyOptions.contains(event.target)) spotifyOptions.open = false;
+  });
+}
+
+function setSpotifyStatus(main, detail = '', variant = '') {
   const statusEl = document.getElementById('spotifyStatus');
-  const mainEl = document.getElementById('spotifyStatusMain');
-  const detailEl = document.getElementById('spotifyStatusDetail');
-  if (statusEl) {
-    statusEl.classList.toggle('status-ok', variant === 'ok');
-  }
-  if (mainEl) mainEl.textContent = main;
-  if (detailEl) detailEl.textContent = detail || '—';
+  statusEl.classList.toggle('status-ok', variant === 'ok');
+  statusEl.classList.toggle('status-error', variant === 'error');
+  document.getElementById('spotifyStatusMain').textContent = main;
+  document.getElementById('spotifyStatusDetail').textContent = detail;
 }
 
 const ALLOWED_SPOTIFY_AUTH_HOSTS = new Set(['accounts.spotify.com', 'saveto.spotify.com']);
@@ -2544,14 +2658,17 @@ function normalizeSpotifyAuthUrl(rawUrl) {
 function setSpotifyCliBusy(busy) {
   const status = latestSpotifyStatus;
   const install = document.getElementById('spotifyInstallBtn');
+  const reinstall = document.getElementById('spotifyReinstallBtn');
   document.getElementById('spotifyRefreshBtn').disabled = busy;
   document.getElementById('spotifyCheckBtn').disabled = busy;
-  install.disabled = busy || !status;
+  install.disabled = reinstall.disabled = busy || !status;
   if (!busy) {
-    const reinstall = status?.installed && !status.updateAvailable;
-    install.textContent = status?.updateAvailable ? 'Update CLI' : reinstall ? 'Reinstall CLI' : 'Install CLI';
-    install.classList.toggle('btn-primary', !reinstall);
-    install.classList.toggle('btn-ghost', Boolean(reinstall));
+    install.hidden = !status || (status.installed && !status.updateAvailable);
+    install.textContent = status?.updateAvailable ? 'Update CLI' : 'Install CLI';
+    reinstall.hidden = !status?.installed || status.updateAvailable;
+    const connecting = document.getElementById('spotifyAuthPanel').classList.contains('active');
+    document.getElementById('spotifyAuthBtn').hidden = connecting || !status?.installed || status.authenticated;
+    document.getElementById('spotifyReconnectBtn').hidden = connecting || !status?.authenticated;
   }
 }
 
@@ -2563,15 +2680,15 @@ function setSpotifyVersionDetail(message, state = '') {
 
 function renderSpotifyVersion(status) {
   const version = status.installedVersion;
-  document.getElementById('spotifyVersion').textContent = 'Save to Spotify' + (version ? ' ' + version : '');
+  document.getElementById('spotifyVersion').textContent = version ? 'v' + version : '';
   if (status.updateCheckError) {
     setSpotifyVersionDetail(status.updateCheckError, 'error');
   } else if (!status.installed) {
-    setSpotifyVersionDetail(status.latestVersion ? 'Latest release ' + status.latestVersion : '');
+    setSpotifyVersionDetail(status.latestVersion ? 'Latest release ' + status.latestVersion : 'Not installed');
   } else if (!status.installedVersion) {
     setSpotifyVersionDetail('Installed version unknown. Latest release ' + status.latestVersion);
   } else if (status.updateAvailable) {
-    setSpotifyVersionDetail('Update available (' + status.latestVersion + ')', 'available');
+    setSpotifyVersionDetail('v' + status.latestVersion + ' available', 'available');
   } else if (status.installedVersion === status.latestVersion) {
     setSpotifyVersionDetail('Up to date');
   } else {
@@ -2583,7 +2700,7 @@ let spotifyStatusRequest = 0;
 async function loadSpotifyStatus(checkUpdates = false) {
   const request = ++spotifyStatusRequest;
   setSpotifyCliBusy(true);
-  setSpotifyVersionDetail('Checking for updates…');
+  setSpotifyVersionDetail('Checking…');
   try {
     const r = await apiFetch('/api/spotify/status' + (checkUpdates ? '?checkUpdates=1' : ''));
     const status = await r.json();
@@ -2591,28 +2708,40 @@ async function loadSpotifyStatus(checkUpdates = false) {
     if (!r.ok) throw new Error(status.error || 'Could not check Spotify status');
     latestSpotifyStatus = status;
     renderSpotifyVersion(status);
-    if (!status.installed) {
-      setSpotifyStatus('CLI not installed', status.message || status.cliPath || '');
+    updateSpotifyPathHint();
+    if (document.getElementById('spotifyAuthPanel').classList.contains('active')) {
+      setSpotifyStatus('Connecting…');
+    } else if (!status.installed) {
+      setSpotifyStatus('Setup required');
     } else if (!status.authenticated) {
-      setSpotifyStatus('CLI installed, not authenticated', status.message || status.cliPath || '');
+      setSpotifyStatus('Not connected', status.message === 'Not authenticated' ? '' : status.message);
     } else {
-      setSpotifyStatus('Spotify ready', status.cliPath, 'ok');
+      setSpotifyStatus('Connected', '', 'ok');
     }
   } catch (e) {
     if (request === spotifyStatusRequest && e.message !== 'auth') {
       latestSpotifyStatus = null;
+      document.getElementById('spotifyVersion').textContent = '';
+      updateSpotifyPathHint();
       setSpotifyVersionDetail('Update check failed', 'error');
-      setSpotifyStatus('Spotify status failed', e.message || String(e));
+      setSpotifyStatus('Connection check failed', e.message || String(e), 'error');
     }
   } finally {
     if (request === spotifyStatusRequest) setSpotifyCliBusy(false);
   }
 }
 
+function updateSpotifyPathHint() {
+  const status = latestSpotifyStatus;
+  const hint = document.getElementById('spotifyCliPathHint');
+  hint.textContent = !status?.installed ? status?.message || ''
+    : status.cliPath !== currentConfig?.spotify_upload?.cli_path ? 'Using ' + status.cliPath : '';
+}
+
 async function installSpotify() {
   const btn = document.getElementById('spotifyInstallBtn');
   const shouldUpdate = latestSpotifyStatus?.installed && latestSpotifyStatus?.updateAvailable;
-  btn.innerHTML = '<span class="spinner"></span> ' + (shouldUpdate ? 'Updating...' : 'Installing...');
+  btn.textContent = shouldUpdate ? 'Updating…' : 'Installing…';
   setSpotifyCliBusy(true);
   setSpotifyVersionDetail(shouldUpdate ? 'Updating CLI…' : 'Installing CLI…');
   try {
@@ -2636,10 +2765,11 @@ async function installSpotify() {
 
 async function startSpotifyAuth() {
   const btn = document.getElementById('spotifyAuthBtn');
+  const reconnect = document.getElementById('spotifyReconnectBtn');
   const panel = document.getElementById('spotifyAuthPanel');
   const authLink = document.getElementById('spotifyAuthUrl');
-  btn.innerHTML = '<span class="spinner"></span> Starting...';
-  btn.disabled = true;
+  btn.disabled = reconnect.disabled = true;
+  setSpotifyStatus('Connecting…');
   try {
     const r = await apiFetch('/api/spotify/auth/start', { method: 'POST' });
     const result = await r.json();
@@ -2647,21 +2777,20 @@ async function startSpotifyAuth() {
     const authUrl = normalizeSpotifyAuthUrl(result.authUrl);
     if (r.ok && result.ok && authUrl) {
       authLink.href = authUrl;
-      authLink.textContent = authUrl;
+      btn.hidden = reconnect.hidden = true;
       panel.classList.add('active');
-      setSpotifyStatus('Spotify auth waiting', 'Paste the redirect URL below.');
-      showToast('Spotify auth started');
+      setSpotifyStatus('Connecting…');
+      authLink.focus();
     } else {
       const authUrlError = hasAuthUrl ? 'Invalid auth URL returned' : 'No auth URL returned';
-      setSpotifyStatus('Spotify auth failed', result.error || result.output || authUrlError);
+      setSpotifyStatus('Connection failed', result.error || result.output || authUrlError, 'error');
       showToast('Spotify auth failed', 'error');
     }
   } catch (e) {
-    setSpotifyStatus('Spotify auth failed', e.message || String(e));
+    setSpotifyStatus('Connection failed', e.message || String(e), 'error');
     showToast('Spotify auth failed', 'error');
   } finally {
-    btn.innerHTML = 'Authenticate';
-    btn.disabled = false;
+    btn.disabled = reconnect.disabled = false;
   }
 }
 
@@ -2685,11 +2814,11 @@ async function completeSpotifyAuth() {
       loadSpotifyCapacity();
       await loadSpotifyStatus();
     } else {
-      setSpotifyStatus('Spotify auth failed', result.error || result.output || 'Unknown error');
+      setSpotifyStatus('Connection failed', result.error || result.output || 'Unknown error', 'error');
       showToast('Spotify auth failed', 'error');
     }
   } catch (e) {
-    setSpotifyStatus('Spotify auth failed', e.message || String(e));
+    setSpotifyStatus('Connection failed', e.message || String(e), 'error');
     showToast('Spotify auth failed', 'error');
   } finally {
     btn.innerHTML = 'Complete Auth';
@@ -3085,6 +3214,7 @@ function populateForm(c) {
   updateTtsFields();
   setChecked('cfg-spotify-enabled', c.spotify_upload?.enabled);
   setValue('cfg-spotify-cli_path', c.spotify_upload?.cli_path);
+  updateSpotifyPathHint();
   setValue('cfg-spotify-language', c.spotify_upload?.language);
   setValue('cfg-spotify-show_id', c.spotify_upload?.show_id);
   setValue('cfg-spotify-new_show', c.spotify_upload?.new_show);

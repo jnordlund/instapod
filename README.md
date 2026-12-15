@@ -76,7 +76,7 @@ Scheduled imports and **Run Now** stay disabled until the core configuration is 
 
 Open `http://localhost:8080/admin`, go to **Configuration → Spotify Upload**, then:
 
-1. Click **Install CLI** or confirm the detected `save-to-spotify` path
+1. Click **Install CLI** if needed. You can check the CLI path under **Advanced settings**.
 2. Click **Authenticate** and open the Spotify authorization link
 3. Paste the redirect URL back into the admin UI and complete auth
 4. Enable **Upload new episodes to Spotify** and save the configuration
@@ -202,13 +202,15 @@ Short setup:
 
 Under **Configuration → Spotify Upload**, click **Check for updates** to compare the installed CLI with the latest release. Instapod runs `save-to-spotify --json update --check` and checks [GitHub Releases](https://github.com/spotify/save-to-spotify/releases) directly if the CLI is missing or cannot report the latest version. Checking leaves the installation unchanged. Click **Update CLI** to install an available update.
 
+Open the **⋯** menu beside **Spotify Upload** to refresh the connection, reconnect Spotify or reinstall the current CLI. **Advanced settings** contains the CLI path, cover image path and **Wait until ready** option.
+
 Headless auth uses:
 
 ```bash
 save-to-spotify auth login --no-browser
 ```
 
-The admin UI shows the authorization URL and accepts the redirect URL that the CLI asks for. After the first login, `save-to-spotify` stores and refreshes its token automatically. Instapod stores that config under `data_dir/config` unless `XDG_CONFIG_HOME` is already set. For fully non-interactive auth, set `SAVE_TO_SPOTIFY_AUTH_TOKEN`.
+The admin UI provides a Spotify login link and accepts the redirect URL that the CLI asks for. After the first login, `save-to-spotify` stores and refreshes its token automatically. Instapod stores that config under `data_dir/config` unless `XDG_CONFIG_HOME` is already set. For fully non-interactive auth, set `SAVE_TO_SPOTIFY_AUTH_TOKEN`.
 
 ```yaml
 spotify_upload:
