@@ -1,4 +1,4 @@
-// The server supplies a snapshot of the last 25 runs. Article titles are untrusted text.
+// Article failures outlive the last 25 runs. Article titles are untrusted text.
 let historyVersion = 0;
 const importKinds = {
   manual: 'Manual', scheduled: 'Scheduled', startup: 'Startup', retry: 'Retry', reimport: 'Re-import',
@@ -24,7 +24,7 @@ function importAction(label, path, prompt) {
   const button = historyElement('button', label, 'btn btn-ghost btn-sm');
   button.type = 'button';
   button.addEventListener('click', () => {
-    if (!prompt || confirm(prompt)) triggerPipeline(path);
+    if (confirm(prompt)) triggerPipeline(path);
   });
   return button;
 }
@@ -41,6 +41,11 @@ function renderRun(run) {
   if (pending) stats.push(pending + ' awaiting approval');
   if (spotify) stats.push(spotify + (spotify === 1 ? ' Spotify error' : ' Spotify errors'));
   item.append(summary, historyElement('p', run.problem || stats.join(' · '), 'history-stats'));
+  const skipped = [];
+  if (run.deferred) skipped.push(run.deferred + ' deferred by the per-run limit');
+  if (run.waiting) skipped.push(run.waiting + ' waiting');
+  if (run.paused) skipped.push(run.paused + ' paused');
+  if (skipped.length) item.append(historyElement('p', 'Not attempted · ' + skipped.join(' · '), 'history-stats'));
   if (run.issues.length) {
     const details = historyElement('details');
     details.open = run.issues.length <= 3;
@@ -56,10 +61,30 @@ function renderRun(run) {
     item.append(details);
   }
   if (run.retryable) {
+    const selection = run.retryable === 1 ? '1 failed article' : 'up to ' + run.retryable + ' failed articles';
     item.append(importAction('Retry failed articles (' + run.retryable + ')',
-      '/api/imports/' + encodeURIComponent(run.id) + '/retry'));
+      '/api/imports/' + encodeURIComponent(run.id) + '/retry',
+      'Retry ' + selection + ' now? This overrides waiting periods and pauses. Translation and narration may incur charges.'));
   }
   return item;
+}
+
+function renderFailure(article) {
+  const row = historyElement('li', '', 'history-row');
+  const info = historyElement('div');
+  const title = article.title || 'Bookmark ' + article.bookmarkId;
+  const paused = article.nextRetryAt === null;
+  const status = paused ? 'Paused' : 'Waiting for an import on or after ' + formatLogTimestamp(article.nextRetryAt);
+  const attempts = article.attempts + (article.attempts === 1 ? ' attempt' : ' attempts');
+  const stats = historyElement('p', '', 'history-stats');
+  stats.append(historyElement('span', status, paused ? 'failure-paused' : ''),
+    historyElement('span', ' · ' + attempts + ' · ' + importStages[article.stage]));
+  info.append(historyElement('strong', title), stats);
+  const retry = importAction('Retry now', '/api/imports/articles/' + encodeURIComponent(article.bookmarkId) + '/retry',
+    'Retry this article now? Translation and narration may incur charges.\n\n' + title);
+  retry.setAttribute('aria-label', 'Retry now – ' + title);
+  row.append(info, retry);
+  return row;
 }
 
 function renderDeleted(ep) {
@@ -78,9 +103,12 @@ async function loadImports() {
   try {
     const response = await apiFetch('/api/imports');
     if (!response.ok) throw new Error('Could not load import history.');
-    const { runs, deleted } = await response.json();
+    const { runs, deleted, failures = [] } = await response.json();
     if (version !== historyVersion) return;
     notice.textContent = '';
+    document.getElementById('failurePanel').hidden = failures.length === 0;
+    document.getElementById('failureCount').textContent = '(' + failures.length + ')';
+    document.getElementById('failureList').replaceChildren(...failures.map(renderFailure));
     document.getElementById('deletedPanel').hidden = deleted.length === 0;
     document.getElementById('deletedCount').textContent = '(' + deleted.length + ')';
     document.getElementById('deletedList').replaceChildren(...deleted.map(renderDeleted));

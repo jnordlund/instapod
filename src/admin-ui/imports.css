@@ -4,7 +4,7 @@
 #tab-imports summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 #tab-imports .history-row { padding: 16px 0; border-top: 1px solid var(--border); }
 #tab-imports .history-row:last-child { padding-bottom: 0; }
-#tab-imports .history-heading, #deletedList > li {
+#tab-imports .history-heading, #deletedList > li, #failureList > li {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -17,8 +17,10 @@
 #tab-imports .history-completed { color: var(--accent-text); background: var(--accent-soft); }
 #importHistory details, #importHistory button { margin-top: 10px; }
 #importHistory ul li { border-left: 2px solid var(--border-strong); padding-left: 12px; margin: 10px 0; }
-#deletedPanel > summary { font-size: 1rem; }
-#deletedPanel > p, #importNotice:not(:empty) { margin: 6px 0 14px; }
+#failureList > li > div { flex: 1 1 18rem; }
+#failureList .failure-paused { color: var(--warning); font-weight: 600; }
+#tab-imports details.card > summary { font-size: 1rem; }
+#tab-imports details.card > p, #importNotice:not(:empty) { margin: 6px 0 14px; }
 @media (max-width: 600px) {
   #tab-imports .card { padding: 14px; }
   #tab-imports .btn { min-height: 40px; }

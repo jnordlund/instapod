@@ -161,6 +161,22 @@ describe("StateManager", () => {
         expect(state.removeProcessed("constructor")).toBe(false);
     });
 
+    it("keeps per-article retry state distinct from Spotify errors and clears it with the local save", () => {
+        const worker = createManager();
+        const reader = new StateManager(tempDir);
+        const issue = { bookmarkId: "__proto__", title: "Test", stage: "save" } as const;
+        worker.recordArticleFailure(issue);
+        reader.recordArticleFailure({ ...issue, stage: "narrate" });
+        worker.recordArticleFailure({ ...issue, stage: "spotify" });
+        expect(reader.getImportSnapshot().failures.get(issue.bookmarkId)).toMatchObject({ attempts: 2, stage: "narrate" });
+        worker.addProcessed({ ...episode, bookmarkId: issue.bookmarkId });
+        reader.recordArticleFailure(issue);
+        expect(worker.getImportSnapshot().failures.size).toBe(0);
+        worker.removeProcessed(issue.bookmarkId);
+        reader.recordArticleFailure(issue);
+        expect(JSON.parse(readFileSync(join(tempDir, "state.json"), "utf8")).articleFailures).toEqual({});
+    });
+
     it.each([
         "{",
         "null",
@@ -168,6 +184,10 @@ describe("StateManager", () => {
         '{"processedBookmarks":[],"lastRun":null}',
         '{"processedBookmarks":{},"lastRun":5}',
         '{"processedBookmarks":{"1":null},"lastRun":null}',
+        '{"processedBookmarks":{},"articleFailures":[],"lastRun":null}',
+        JSON.stringify({ processedBookmarks: {}, lastRun: null, articleFailures: {
+            "1": { bookmarkId: "1", title: "Title", stage: "narrate", attempts: 1, nextRetryAt: "invalid" },
+        } }),
         JSON.stringify({ processedBookmarks: { "2": episode }, lastRun: null }),
         JSON.stringify({ processedBookmarks: { "1": { ...episode, spotify: "broken" } }, lastRun: null }),
     ])("refuses to overwrite malformed state %#", invalid => {

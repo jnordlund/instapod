@@ -4,8 +4,9 @@ import { mkdirSync } from "node:fs";
 import type { AppConfig, DeletedBookmark, ImportIssue, ImportRequest, ImportRun, ImportStage, ProcessedBookmark } from "./types.js";
 import { InstapaperClient } from "./instapaper.js";
 import { articleIntro } from "./article-text.js";
+import { DEFAULT_MAX_ARTICLES_PER_RUN } from "./config.js";
 import { parseArticle } from "./parser.js";
-import { translateText, translateTitle } from "./translator.js";
+import { clearImportTranslation, pruneImportTranslations, translateForImport } from "./translation-cache.js";
 import { synthesize, generateFilename } from "./tts.js";
 import { isArticleFailure, isRetryable, StateManager } from "./state.js";
 import { uploadSavedEpisode } from "./spotify-capacity.js";
@@ -31,32 +32,62 @@ function articleUrl(raw: string): string | undefined {
 }
 
 async function selectArticles(
-    client: InstapaperClient, config: AppConfig, state: StateManager, request: ImportRequest
+    client: InstapaperClient, config: AppConfig, state: StateManager, request: ImportRequest, report: ImportRun
 ): Promise<Candidate[]> {
+    const snapshot = state.getImportSnapshot();
     if (request.kind === "reimport") {
-        const deleted = state.getDeletedBookmarks().find(ep => ep.bookmarkId === request.bookmarkId);
+        const deleted = snapshot.deleted.find(ep => ep.bookmarkId === request.bookmarkId);
         if (!deleted) throw new Error("Deleted episode no longer available");
         const { bookmarkId, title, originalUrl } = deleted;
         return [{ bookmarkId, title, originalUrl, deleted }];
     }
-    const blocked = state.getExcludedIds();
+    const { excluded, failures } = snapshot;
+    const queue: Candidate[] = [];
+    const limit = config.schedule.max_articles_per_run ?? DEFAULT_MAX_ARTICLES_PER_RUN;
+    const now = Date.now();
+    function consider({ bookmarkId, title, originalUrl }: Candidate) {
+        if (excluded.has(bookmarkId)) return;
+        excluded.add(bookmarkId);
+        // Only a targeted retry may override a waiting period or pause.
+        const failure = failures.get(bookmarkId);
+        if (request.kind !== "retry" && failure) {
+            if (failure.nextRetryAt === null) {
+                report.paused = (report.paused ?? 0) + 1;
+                return;
+            }
+            if (Date.parse(failure.nextRetryAt) > now) {
+                report.waiting = (report.waiting ?? 0) + 1;
+                return;
+            }
+        }
+        if (queue.length >= limit) {
+            report.deferred = (report.deferred ?? 0) + 1;
+            return;
+        }
+        queue.push({ bookmarkId, title, originalUrl });
+    }
+
     if (request.kind === "retry") {
-        const run = state.getImportHistory().find(r => r.id === request.runId);
-        if (!run) throw new Error("Import no longer in history");
-        return run.issues.filter(issue => isRetryable(issue, blocked))
-            .map(({ bookmarkId, title, originalUrl }) => ({ bookmarkId, title, originalUrl }));
+        if ("bookmarkId" in request) {
+            const failure = failures.get(request.bookmarkId);
+            if (!failure) throw new Error("No outstanding article failure");
+            consider(failure);
+        } else {
+            const run = snapshot.runs.find(r => r.id === request.runId);
+            if (!run) throw new Error("Import no longer in history");
+            for (const issue of run.issues) {
+                if (isRetryable(issue, excluded)) consider(failures.get(issue.bookmarkId) ?? issue);
+            }
+        }
+        return queue;
     }
 
     console.log("[worker] Fetching bookmarks from Instapaper...");
     const tags = config.filters.tags;
-    const queue: Candidate[] = [];
     for (const tag of tags.length ? tags : [undefined]) {
         const bookmarks = await client.getBookmarks(tag !== undefined ? { tag } : undefined);
         for (const bookmark of bookmarks) {
-            const bookmarkId = String(bookmark.bookmark_id);
-            if (blocked.has(bookmarkId)) continue;
-            blocked.add(bookmarkId);
-            queue.push({ bookmarkId, title: bookmark.title, originalUrl: articleUrl(bookmark.url) });
+            consider({ bookmarkId: String(bookmark.bookmark_id), title: bookmark.title, originalUrl: articleUrl(bookmark.url) });
         }
     }
     return queue;
@@ -74,10 +105,11 @@ export async function runPipeline(
     };
     try {
         const client = new InstapaperClient(config.instapaper);
-        const queue = await selectArticles(client, config, state, request);
+        await pruneImportTranslations(config.data_dir);
+        const queue = await selectArticles(client, config, state, request, run);
         run.found = queue.length;
         if (!queue.length) {
-            console.log("[worker] No new bookmarks to process");
+            console.log("[worker] No eligible bookmarks to process");
         } else {
             const audioDir = join(config.data_dir, "audio");
             mkdirSync(audioDir, { recursive: true });
@@ -85,11 +117,23 @@ export async function runPipeline(
                 for (let item = queue.shift(); item; item = queue.shift()) {
                     const issue = await processBookmark(item, client, config, state, audioDir);
                     if (issue) run.issues.push(issue);
-                    if (issue && isArticleFailure(issue)) run.failed++;
-                    else run.imported++;
+                    if (issue && isArticleFailure(issue)) {
+                        run.failed++;
+                        if (!item.deleted) state.recordArticleFailure(issue);
+                    } else {
+                        run.imported++;
+                    }
                 }
             };
-            await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENCY, queue.length) }, consume));
+            // If saving retry state fails, stop starting paid work and let in-flight jobs finish.
+            const workers = Array.from({ length: Math.min(MAX_CONCURRENCY, queue.length) }, consume);
+            try {
+                await Promise.all(workers);
+            } catch (error) {
+                queue.length = 0;
+                await Promise.allSettled(workers);
+                throw error;
+            }
         }
         const hasErrors = run.failed > 0 || run.issues.some(issue => issue.stage === "spotify");
         run.status = hasErrors ? (run.imported ? "partial" : "failed") : "completed";
@@ -127,11 +171,12 @@ async function processBookmark(
         let translatedTitle = parsed.title;
         let textForTTS = parsed.fullText;
         if (config.translation.api_key) {
-            // A deleted episode already has a translated, possibly hand-edited title.
-            if (!deleted) translatedTitle = await translateTitle(parsed.title, config.translation);
-            const translatedBody = await translateText(parsed.body, config.translation);
+            const translated = await translateForImport(config.data_dir, id, {
+                title: parsed.title, body: parsed.body, preserveTitle: Boolean(deleted),
+            }, config.translation);
+            translatedTitle = translated.title;
             const intro = articleIntro(translatedTitle, parsed.source, config.translation.target_language);
-            textForTTS = `${intro}\n\n${translatedBody}`;
+            textForTTS = `${intro}\n\n${translated.body}`;
         }
 
         stage = "narrate";
@@ -149,6 +194,7 @@ async function processBookmark(
         const upload = !deleted && config.spotify_upload?.enabled;
         episode.spotify = upload ? { uploading: true } : deleted?.spotify;
         state.addProcessed(episode, deleted?.deletedAt);
+        await clearImportTranslation(config.data_dir, id);
         if (upload) {
             stage = "spotify";
             const result = await enqueueWork(() => uploadSavedEpisode(config, state, id, {

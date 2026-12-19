@@ -95,11 +95,29 @@ Use **Change narration voice** to rebuild a single episode using the current TTS
 
 **Imports** lists the 25 most recent runs with their results and any steps that need attention. The last successful import time advances on a completed run, including a check with no new articles. A failed or partial run leaves that time unchanged. Empty article bodies and blank translations stop before narration. If the translation provider reports a length limit, Instapod splits the affected segment up to three times before reporting a failure.
 
-- **Retry failed articles** fetches only the outstanding failed bookmarks from that run. It skips articles that have since succeeded or been deleted. For a failed bookmark list request, use **Run Now**.
+- **Retry failed articles** fetches outstanding failures from that run, up to the current article limit. It skips articles that have since succeeded or been deleted. For a failed bookmark list request, use **Run Now**.
 - **Episodes** handles Spotify failures and capacity approvals separately so you can reuse the saved MP3.
 - **Imports → Deleted episodes → Re-import** recreates a local episode from its Instapaper bookmark. It can incur processing charges and leaves Spotify unchanged. The bookmark must still be readable. Failed re-imports stay in the deleted list for another attempt.
 
 Deletion removes the MP3 and RSS entry after the five-second undo window. Instapod keeps the bookmark ID and metadata in `state.json` so automatic imports skip it. The history and deletion records begin with this version. Backups can contain private article links and titles.
+
+### Limit import costs
+
+Set **Configuration → Schedule → Maximum articles per run** to a whole number from 1 to 500. The default is **10**, including on existing installations without this setting. The equivalent YAML setting is `schedule.max_articles_per_run`.
+
+Instapod counts unique, eligible articles before fetching their text. An attempt counts toward the limit even if it fails. **Imports** shows how many articles were deferred by the limit. They remain eligible on later runs while they match your Instapaper filters. A long article can require several provider requests, so the limit cannot guarantee a particular bill.
+
+| Consecutive failures for one article | Next automatic attempt |
+|---|---|
+| 1 | First eligible import at least 1 hour later |
+| 2 | First eligible import at least 6 hours later |
+| 3 or more | Paused until you retry the article manually |
+
+Startup imports, scheduled imports and **Run Now** all respect these delays. The timer starts when the article fails. It does not schedule an extra run. Waiting and paused articles take no slots. Other articles can still be imported.
+
+After fixing the problem, open **Imports → Waiting and paused articles** and select **Retry now** for one article, or use **Retry failed articles** on a recent run. Both actions override the delay or pause and can incur charges. A failed manual attempt counts as another failure. Saving the local episode clears the failure record, even if Spotify needs attention. Failure records survive restarts and remain available after the original run leaves the history.
+
+Instapod fetches article text again on retry. It reuses completed translations when the article and translation settings still match. If only the title translated successfully, Instapod can reuse that title. Private cache files in `data_dir/translation-cache/` can contain translated text. Keep the directory and backups private. Instapod removes the entry after saving the episode, ignores entries after seven days and cleans up expired files on the next import. If private storage is unavailable, the import can continue and a retry may require another translation.
 
 ## Upgrading an existing installation
 
@@ -188,6 +206,7 @@ Instapod validates configuration in two modes:
 | `tts.openai` | `api_mode`, `api_base`, `api_key`, `model`, `voice`, `instructions`, `speed` | [OpenAI-compatible narration](TTS.md) |
 | `spotify_upload` | `enabled`, `cli_path`, `show_id`, `new_show`, `language`, `summary`, `image_path`, `wait_for_ready`, `episode_limit`, `auto_delete_oldest` | Optional upload to Spotify via `save-to-spotify` |
 | `schedule` | `cron` | How often to check for new articles |
+| `schedule` | `max_articles_per_run` | Maximum article attempts per run, including retries (1–500, default 10) |
 | `server` | `port`, `base_url`, `trusted_proxies` | HTTP port, public URL and proxy addresses |
 | `admin` | `allowed_cidrs` | Networks allowed to access admin pages and APIs |
 | `feed_access` | `enabled`, `token` | Optional tokenized feed/audio URLs |
@@ -296,8 +315,9 @@ The matching environment variables are `SPOTIFY_UPLOAD_EPISODE_LIMIT` and `SPOTI
 | `GET` | `/:token/feed` | RSS podcast feed when feed access protection is enabled |
 | `GET` | `/:token/audio/:filename` | Stream MP3 when feed access protection is enabled |
 | `POST` | `/api/trigger` | Manually trigger a pipeline run when setup is complete |
-| `GET` | `/api/imports` | Read recent runs, retry counts and deleted episodes |
-| `POST` | `/api/imports/:id/retry` | Retry the remaining failed articles in a saved run |
+| `GET` | `/api/imports` | Read recent runs, waiting and paused articles, and deleted episodes |
+| `POST` | `/api/imports/:id/retry` | Retry outstanding failures from a saved run up to the article limit |
+| `POST` | `/api/imports/articles/:id/retry` | Retry a single failed bookmark immediately, including a paused one |
 | `POST` | `/api/deleted/:id/reimport` | Re-import a deleted local episode without uploading to Spotify |
 | `GET` | `/api/episodes` | Read the library, including Spotify and narration jobs |
 | `POST` | `/api/episodes/:id/regenerate` | Queue replacement audio using a JSON body such as `{"voice":"sv-SE-MattiasNeural"}` |

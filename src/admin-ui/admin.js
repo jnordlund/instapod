@@ -1624,6 +1624,7 @@ function populateForm(c) {
   setChecked('cfg-spotify-auto_delete_oldest', c.spotify_upload?.auto_delete_oldest);
   updateSpotifyModeHelp();
   syncScheduleUiFromCron(c.schedule?.cron);
+  setValue('cfg-schedule-max_articles_per_run', c.schedule?.max_articles_per_run ?? 10);
   setValue('cfg-server-port', c.server?.port);
   setValue('cfg-server-base_url', c.server?.base_url);
   setValue('cfg-feed-title', c.feed?.title);
@@ -1888,7 +1889,10 @@ function buildConfigFormUpdate() {
       episode_limit: Number(getValue('cfg-spotify-episode_limit')),
       auto_delete_oldest: getChecked('cfg-spotify-auto_delete_oldest'),
     },
-    schedule: { cron: cronExpr },
+    schedule: {
+      cron: cronExpr,
+      max_articles_per_run: Number(getValue('cfg-schedule-max_articles_per_run')),
+    },
     server: {
       port: parseInt(getValue('cfg-server-port'), 10) || 8080,
       base_url: getValue('cfg-server-base_url'),
@@ -1916,10 +1920,16 @@ function buildConfigFormUpdate() {
 async function saveConfigForm() {
   const btn = document.getElementById('saveBtn');
   clearFieldErrors(configPanel);
+  const update = buildConfigFormUpdate();
+  const limit = update.schedule.max_articles_per_run;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+    const field = document.getElementById('cfg-schedule-max_articles_per_run');
+    setFieldError(field, 'Enter a whole number from 1 to 500.');
+    field.focus();
+    return;
+  }
   btn.innerHTML = '<span class="spinner"></span> Saving...';
   btn.disabled = true;
-
-  const update = buildConfigFormUpdate();
 
   try {
     const r = await apiFetch('/api/config', {

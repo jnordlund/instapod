@@ -1,9 +1,10 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { withStateLock } from "./state-lock.js";
-import type { AppState, DeletedBookmark, ImportIssue, ImportRun, ProcessedBookmark, SpotifyUploadState } from "./types.js";
+import type { AppState, ArticleFailure, DeletedBookmark, ImportIssue, ImportRun, ProcessedBookmark, SpotifyUploadState } from "./types.js";
 
 const HISTORY_LIMIT = 25;
+const RETRY_DELAYS_MS = [60 * 60_000, 6 * 60 * 60_000];
 
 export function isArticleFailure(issue: ImportIssue): boolean {
     return issue.stage !== "spotify" && issue.stage !== "approval";
@@ -33,18 +34,31 @@ function isBookmark(value: unknown): value is Record<string, unknown> {
         && (value.spotify === undefined || isSpotifyState(value.spotify));
 }
 
+function isImportIssue(issue: unknown): issue is ImportIssue {
+    return isRecord(issue) && typeof issue.bookmarkId === "string" && typeof issue.title === "string"
+        && (issue.originalUrl === undefined || typeof issue.originalUrl === "string")
+        && typeof issue.stage === "string"
+        && ["fetch", "parse", "translate", "narrate", "save", "spotify", "approval"].includes(issue.stage);
+}
+
+function isFailureRecord(id: string, value: unknown): boolean {
+    if (!isRecord(value) || !isImportIssue(value) || !isArticleFailure(value) || value.bookmarkId !== id) return false;
+    const { attempts, nextRetryAt } = value;
+    return typeof attempts === "number" && Number.isSafeInteger(attempts) && attempts > 0
+        && (attempts > RETRY_DELAYS_MS.length
+            ? nextRetryAt === null
+            : typeof nextRetryAt === "string" && Number.isFinite(Date.parse(nextRetryAt)));
+}
+
 function isImportRun(run: unknown): boolean {
     return isRecord(run) && typeof run.id === "string"
         && typeof run.kind === "string" && ["startup", "scheduled", "manual", "retry", "reimport"].includes(run.kind)
         && typeof run.status === "string" && ["completed", "partial", "failed"].includes(run.status)
         && typeof run.startedAt === "string" && typeof run.finishedAt === "string"
         && (run.problem === undefined || typeof run.problem === "string")
-        && [run.found, run.imported, run.failed].every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)
-        && Array.isArray(run.issues) && run.issues.every(issue => isRecord(issue)
-            && typeof issue.bookmarkId === "string" && typeof issue.title === "string"
-            && (issue.originalUrl === undefined || typeof issue.originalUrl === "string")
-            && typeof issue.stage === "string"
-            && ["fetch", "parse", "translate", "narrate", "save", "spotify", "approval"].includes(issue.stage));
+        && [run.found, run.imported, run.failed, run.waiting ?? 0, run.paused ?? 0, run.deferred ?? 0]
+            .every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)
+        && Array.isArray(run.issues) && run.issues.every(isImportIssue);
 }
 
 function isAppState(value: unknown): value is AppState {
@@ -52,6 +66,8 @@ function isAppState(value: unknown): value is AppState {
         && (value.lastRun === null || typeof value.lastRun === "string")
         && (value.importHistory === undefined ||
             (Array.isArray(value.importHistory) && value.importHistory.every(isImportRun)))
+        && (value.articleFailures === undefined ||
+            (isRecord(value.articleFailures) && Object.entries(value.articleFailures).every(([id, entry]) => isFailureRecord(id, entry))))
         && (value.deletedBookmarks === undefined ||
             (Array.isArray(value.deletedBookmarks) && value.deletedBookmarks.every(ep =>
                 isBookmark(ep) && typeof ep.deletedAt === "string")))
@@ -87,6 +103,7 @@ export class StateManager {
         if (!isAppState(state)) throw new Error(`Invalid state file: ${this.filePath}`);
         // Bookmark IDs come from requests too. Treat every key as data.
         Object.setPrototypeOf(state.processedBookmarks, null);
+        if (state.articleFailures) Object.setPrototypeOf(state.articleFailures, null);
         return state;
     }
 
@@ -108,9 +125,27 @@ export class StateManager {
         return bookmarkId in this.load().processedBookmarks;
     }
 
-    getExcludedIds(): Set<string> {
-        const state = this.load();
-        return new Set([...Object.keys(state.processedBookmarks), ...(state.deletedBookmarks ?? []).map(ep => ep.bookmarkId)]);
+    getImportSnapshot() {
+        const { processedBookmarks, deletedBookmarks = [], importHistory = [], articleFailures } = this.load();
+        const excluded = new Set([...Object.keys(processedBookmarks), ...deletedBookmarks.map(ep => ep.bookmarkId)]);
+        const failures = new Map(Object.entries(articleFailures ?? {}).filter(([id]) => !excluded.has(id)));
+        return { excluded, failures, runs: importHistory, deleted: deletedBookmarks };
+    }
+
+    // Persist each failure before starting another article. History can expire independently.
+    recordArticleFailure(issue: ImportIssue): void {
+        if (!isArticleFailure(issue)) return;
+        this.mutate(state => {
+            const id = issue.bookmarkId;
+            if (state.processedBookmarks[id] || state.deletedBookmarks?.some(ep => ep.bookmarkId === id)) return null;
+            const failures: Record<string, ArticleFailure> = state.articleFailures ??= Object.create(null);
+            const attempts = (failures[id]?.attempts ?? 0) + 1;
+            const delay = RETRY_DELAYS_MS[attempts - 1];
+            failures[id] = {
+                ...issue, attempts,
+                nextRetryAt: delay === undefined ? null : new Date(Date.now() + delay).toISOString(),
+            };
+        });
     }
 
     addProcessed(bookmark: ProcessedBookmark, restoreDeletedAt?: string): void {
@@ -119,6 +154,7 @@ export class StateManager {
             if (deleted?.deletedAt !== restoreDeletedAt) throw new Error("Deletion changed during import");
             if (deleted) state.deletedBookmarks = state.deletedBookmarks!.filter(ep => ep !== deleted);
             state.processedBookmarks[bookmark.bookmarkId] = bookmark;
+            delete state.articleFailures?.[bookmark.bookmarkId];
         });
     }
 

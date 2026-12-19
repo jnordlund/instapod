@@ -63,6 +63,11 @@
 
   <div class="tab-content" id="tab-imports">
     <div id="importNotice" class="form-help" role="status"></div>
+    <details class="card" id="failurePanel" open hidden>
+      <summary>Waiting and paused articles <span id="failureCount"></span></summary>
+      <p class="form-help">Run Now, startup and scheduled imports skip an article for 1 hour after the first failure and 6 hours after the second. After three failures, you must retry it manually.</p>
+      <ul id="failureList"></ul>
+    </details>
     <details class="card" id="deletedPanel" hidden>
       <summary>Deleted episodes <span id="deletedCount"></span></summary>
       <p class="form-help">Automatic imports skip these articles. Re-import creates local audio and an RSS entry from Instapaper. Existing Spotify copies stay unchanged.</p>
@@ -559,6 +564,12 @@
         <div class="form-group" id="cfg-schedule-daily-group" style="display:none;">
           <label>Daily Time</label>
           <input type="time" id="cfg-schedule-daily-time" value="08:00" onchange="onSchedulePresetChange()">
+        </div>
+        <div class="form-group">
+          <label for="cfg-schedule-max_articles_per_run">Maximum articles per run</label>
+          <input type="number" id="cfg-schedule-max_articles_per_run" min="1" max="500" step="1" value="10"
+            inputmode="numeric" required aria-describedby="cfg-schedule-limit-help">
+          <div class="form-help" id="cfg-schedule-limit-help">Choose 1–500 articles. Additional articles wait for a later import.</div>
         </div>
         <div class="form-group full">
           <label>Cron Expression (Advanced)</label>

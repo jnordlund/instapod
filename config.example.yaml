@@ -46,6 +46,7 @@ spotify_upload:
 
 schedule:
   cron: "*/30 * * * *"  # every 30 minutes
+  max_articles_per_run: 10  # 1–500, including retries. Remaining articles wait for a later run.
 
 server:
   port: 8080

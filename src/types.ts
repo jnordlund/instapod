@@ -54,6 +54,7 @@ export interface SpotifyUploadConfig {
 
 export interface ScheduleConfig {
     cron: string;
+    max_articles_per_run?: number;
 }
 
 export interface ServerConfig {
@@ -171,6 +172,7 @@ export type DeletedBookmark = Pick<ProcessedBookmark, "bookmarkId" | "title" | "
 export type ImportRequest =
     | { kind: "startup" | "scheduled" | "manual" }
     | { kind: "retry"; runId: string }
+    | { kind: "retry"; bookmarkId: string }
     | { kind: "reimport"; bookmarkId: string };
 
 export type ImportStage = "fetch" | "parse" | "translate" | "narrate" | "save" | "spotify" | "approval";
@@ -182,6 +184,11 @@ export interface ImportIssue {
     stage: ImportStage;
 }
 
+export interface ArticleFailure extends ImportIssue {
+    attempts: number;
+    nextRetryAt: string | null; // null pauses imports until an explicit retry succeeds
+}
+
 export interface ImportRun {
     id: string;
     kind: ImportRequest["kind"];
@@ -191,6 +198,9 @@ export interface ImportRun {
     found: number;
     imported: number;
     failed: number;
+    waiting?: number;
+    paused?: number;
+    deferred?: number;
     issues: ImportIssue[];
     problem?: string;
 }
@@ -199,6 +209,7 @@ export interface AppState {
     processedBookmarks: Record<string, ProcessedBookmark>;
     deletedBookmarks?: DeletedBookmark[];
     importHistory?: ImportRun[];
+    articleFailures?: Record<string, ArticleFailure>;
     lastRun: string | null; // ISO 8601
 }
 

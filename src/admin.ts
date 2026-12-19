@@ -12,6 +12,7 @@ import { SpotifyRetryError, SpotifyRetryManager, spotifyRetryIssue } from "./spo
 import { getSpotifyCapacity } from "./spotify-capacity.js";
 import {
   ConfigValidationError,
+  DEFAULT_MAX_ARTICLES_PER_RUN,
   applyEnvOverrides,
   type ConfigValidationMode,
   saveConfig,
@@ -512,21 +513,31 @@ export function createAdminRouter(
 
   // Only selection IDs cross the process boundary. The worker rechecks them against current state.
   router.get("/api/imports", (_req, res) => {
-    const excluded = state.getExcludedIds();
-    const runs = state.getImportHistory().map(run => ({
+    const snapshot = state.getImportSnapshot();
+    const limit = getConfig().schedule.max_articles_per_run ?? DEFAULT_MAX_ARTICLES_PER_RUN;
+    const runs = snapshot.runs.map(run => ({
       ...run,
       issues: run.issues.map(({ bookmarkId, title, stage }) => ({ bookmarkId, title, stage })),
-      retryable: run.issues.filter(issue => isRetryable(issue, excluded)).length,
+      retryable: Math.min(limit, run.issues.filter(issue => isRetryable(issue, snapshot.excluded)).length),
     }));
-    const deleted = state.getDeletedBookmarks().map(({ bookmarkId, title, source, deletedAt }) =>
+    const failures = Array.from(snapshot.failures.values(), ({ bookmarkId, title, stage, attempts, nextRetryAt }) =>
+      ({ bookmarkId, title, stage, attempts, nextRetryAt }));
+    const deleted = snapshot.deleted.map(({ bookmarkId, title, source, deletedAt }) =>
       ({ bookmarkId, title, source, deletedAt }));
-    res.set("Cache-Control", "private, no-store").json({ runs, deleted });
+    res.set("Cache-Control", "private, no-store").json({ runs, deleted, failures });
+  });
+
+  router.post("/api/imports/articles/:id/retry", (req, res) => {
+    if (!state.getImportSnapshot().failures.has(req.params.id)) {
+      return res.status(404).json({ error: "No outstanding failure for this article." });
+    }
+    startImport(res, { kind: "retry", bookmarkId: req.params.id });
   });
 
   router.post("/api/imports/:id/retry", (req, res) => {
-    const run = state.getImportHistory().find(run => run.id === req.params.id);
+    const { runs, excluded } = state.getImportSnapshot();
+    const run = runs.find(run => run.id === req.params.id);
     if (!run) return res.status(404).json({ error: "Import no longer in history." });
-    const excluded = state.getExcludedIds();
     if (!run.issues.some(issue => isRetryable(issue, excluded))) {
       return res.status(409).json({ error: "No failed articles remain to retry." });
     }

@@ -127,6 +127,8 @@ function parseBoolean(value: string): boolean {
     return ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
 }
 
+export const DEFAULT_MAX_ARTICLES_PER_RUN = 10;
+
 const DEFAULTS: Partial<Record<string, unknown>> = {
     "instapaper.consumer_key": "",
     "instapaper.consumer_secret": "",
@@ -152,6 +154,7 @@ const DEFAULTS: Partial<Record<string, unknown>> = {
     "spotify_upload.episode_limit": 60,
     "spotify_upload.auto_delete_oldest": false,
     "schedule.cron": "*/30 * * * *",
+    "schedule.max_articles_per_run": DEFAULT_MAX_ARTICLES_PER_RUN,
     "server.port": 8080,
     "server.base_url": "",
     "feed.title": "Instapod",
@@ -408,7 +411,7 @@ export function validateConfig(
         "episode_limit",
         "auto_delete_oldest",
     ], issues);
-    rejectUnknownKeys(config, "schedule", ["cron"], issues);
+    rejectUnknownKeys(config, "schedule", ["cron", "max_articles_per_run"], issues);
     rejectUnknownKeys(config, "server", ["port", "base_url", "trusted_proxies"], issues);
     rejectUnknownKeys(config, "feed", [
         "title",
@@ -472,6 +475,11 @@ export function validateConfig(
     }
 
     requireCronExpression(config, "schedule.cron", issues);
+    const articleLimit = getNestedValue(config, "schedule.max_articles_per_run");
+    if (articleLimit !== undefined && (typeof articleLimit !== "number" ||
+        !Number.isInteger(articleLimit) || articleLimit < 1 || articleLimit > 500)) {
+        issues.push("schedule.max_articles_per_run must be an integer between 1 and 500");
+    }
     requirePort(config, "server.port", issues);
     const proxies = getNestedValue(config, "server.trusted_proxies");
     if (proxies !== undefined && (!Array.isArray(proxies) || !proxies.every(isProxyAddress))) {

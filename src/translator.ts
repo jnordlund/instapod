@@ -168,9 +168,8 @@ async function callChatCompletions(
 
     const url = `${config.api_base.replace(/\/$/, "")}/chat/completions`;
 
-    let lastError: Error | null = null;
-
     for (let attempt = 0; attempt < 3; attempt++) {
+        let status: number | undefined;
         try {
             const response = await fetch(url, {
                 method: "POST",
@@ -190,26 +189,21 @@ async function callChatCompletions(
             });
 
             if (!response.ok) {
-                const body = await response.text();
-                console.error(`[translator] API error (${response.status}):`, body);
-                throw new Error(
-                    `Translation API error (${response.status})`
-                );
+                // Providers can echo the article or credentials in an error response.
+                status = response.status;
+                await response.body?.cancel();
+            } else {
+                return await response.json();
             }
-
-            return await response.json();
         } catch (err) {
             if (err instanceof SyntaxError) throw new Error("Translation API returned invalid JSON");
-            lastError = err as Error;
-            const cause = (err as any)?.cause;
-            console.error(`[translator] Attempt ${attempt + 1} failed: ${(err as Error).message}${cause ? ` (cause: ${cause.code ?? cause.message})` : ""}`);
-            // Exponential backoff: 1s, 2s, 4s
-            const delay = 1000 * Math.pow(2, attempt);
-            await new Promise((r) => setTimeout(r, delay));
         }
+        const reason = status ? `HTTP ${status}` : "connection or response error";
+        console.error(`[translator] Attempt ${attempt + 1} failed (${reason})`);
+        if (status && status >= 400 && status < 500 && ![408, 429].includes(status)) {
+            throw new Error(`Translation API error (${status})`);
+        }
+        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt));
     }
-
-    throw new Error(
-        `Translation failed after 3 attempts: ${lastError?.message}`
-    );
+    throw new Error("Translation failed after 3 attempts");
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { loadConfig, validateConfig } from "../src/config.js";
+import { loadConfig, saveConfig, validateConfig } from "../src/config.js";
 import { join } from "node:path";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -56,7 +56,7 @@ spotify_upload:
 
         const config = loadConfig(path);
         expect(config.spotify_upload?.new_show).toBe("Instapod");
-        expect((config.spotify_upload as Record<string, unknown>).show_title).toBe("Instapod");
+        expect(config.spotify_upload).toHaveProperty("show_title", "Instapod");
     });
 
     it("applies default values", () => {
@@ -76,17 +76,30 @@ server:
         expect(config.tts.voice).toBe("sv-SE-SofieNeural");
         expect(config.server.port).toBe(8080);
         expect(config.schedule.cron).toBe("*/30 * * * *");
+        expect(config.schedule.max_articles_per_run).toBe(10);
         expect(config.translation.model).toBe("gpt-4o-mini");
         expect(config.translation.title_prompt).toContain("{{target_language}}");
         expect(config.translation.text_prompt).toContain("{{target_language}}");
-        expect(config.spotify_upload.enabled).toBe(false);
-        expect(config.spotify_upload.cli_path).toBe("save-to-spotify");
-        expect(config.spotify_upload.language).toBe("sv");
-        expect(config.spotify_upload.wait_for_ready).toBe(false);
-        expect(config.spotify_upload.auto_delete_oldest).toBe(false);
-        expect(config.spotify_upload.episode_limit).toBe(60);
+        expect(config.spotify_upload).toMatchObject({
+            enabled: false, cli_path: "save-to-spotify", language: "sv",
+            wait_for_ready: false, auto_delete_oldest: false, episode_limit: 60,
+        });
         expect(config.feed_access.enabled).toBe(false);
         expect(config.feed_access.token).toBe("");
+    });
+
+    it("round-trips the per-run limit and rejects invalid limits even in draft mode", () => {
+        const path = writeConfig("schedule:\n  max_articles_per_run: 1");
+        const options = { mode: "draft" } as const;
+        const config = loadConfig(path, options);
+        expect(config.schedule.max_articles_per_run).toBe(1);
+        config.schedule.max_articles_per_run = 500;
+        saveConfig(config, path, options);
+        expect(loadConfig(path, options).schedule.max_articles_per_run).toBe(500);
+        for (const invalid of ["0", "-1", "501", "1.5", "null", "'10'", "false"]) {
+            writeFileSync(path, "schedule:\n  max_articles_per_run: " + invalid);
+            expect(() => loadConfig(path, options)).toThrow("schedule.max_articles_per_run");
+        }
     });
 
     it("accepts the Free limit and requires an explicit boolean for automatic deletion", () => {

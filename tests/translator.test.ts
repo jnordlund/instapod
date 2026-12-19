@@ -63,6 +63,29 @@ describe("detectLanguage", () => {
     });
 });
 
+it("reports a rejected translation once without logging the provider's error body", async () => {
+    const request = vi.fn(async () => new Response("private article text " + BASE_CONFIG.api_key, { status: 401 }));
+    vi.stubGlobal("fetch", request);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(translateTitle("Article", BASE_CONFIG)).rejects.toThrow("Translation API error (401)");
+    expect(request).toHaveBeenCalledOnce();
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/private article text|sk-test/);
+});
+
+it.each([408, 429, 503])("still retries transient HTTP %i during one translation", async status => {
+    vi.useFakeTimers();
+    try {
+        const request = vi.fn().mockResolvedValueOnce(new Response("", { status })).mockResolvedValueOnce(completion("Success"));
+        vi.stubGlobal("fetch", request);
+        const translated = translateText("Article", BASE_CONFIG);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(await translated).toBe("Success");
+        expect(request).toHaveBeenCalledTimes(2);
+    } finally {
+        vi.useRealTimers();
+    }
+});
+
 describe("translateText", () => {
     it("skips translation when text is already in target language", async () => {
         const fetchMock = mockSuccessfulFetch();
