@@ -1,4 +1,4 @@
-import { loadConfig } from "./config.js";
+import { loadServerConfig } from "./config.js";
 import { StateManager } from "./state.js";
 import { createServer } from "./server.js";
 import { ImportRunner, startScheduler } from "./scheduler.js";
@@ -12,7 +12,7 @@ async function main() {
     console.log("🎙️  Instapod starting...");
 
     // 1. Load config in draft mode so first-run admin can open before setup is complete.
-    const config = loadConfig(undefined, { mode: "draft" });
+    const config = loadServerConfig();
     console.log(`[config] Loaded config for feed: "${config.feed.title}"`);
 
     // 2. Initialize state (for the server to read — pipeline writes its own)

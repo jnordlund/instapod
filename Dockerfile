@@ -23,8 +23,9 @@ RUN npm ci --omit=dev
 
 COPY --from=builder /app/dist ./dist
 
-# Create data directory
-RUN mkdir -p /data/audio
+RUN mkdir -p /data/audio && chown -R node:node /data
+USER node
+ENV CONFIG_PATH=/data/config.yaml
 
 EXPOSE 8080
 

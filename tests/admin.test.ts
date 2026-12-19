@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mergeConfigUpdate } from "../src/admin.js";
+import { secureAdminCredentials } from "../src/admin-credentials.js";
 import { ConfigValidationError } from "../src/config.js";
 import { createServer } from "../src/server.js";
 import { StateManager } from "../src/state.js";
@@ -12,6 +13,7 @@ import type { Server } from "node:http";
 
 let tempDirs: string[] = [];
 let servers: Server[] = [];
+const adminCredentials = secureAdminCredentials({ password: "secret" });
 
 afterEach(async () => {
     await Promise.all(servers.map((server) => new Promise<void>((resolve) => {
@@ -69,8 +71,7 @@ function makeConfig(): AppConfig {
             token: "",
         },
         admin: {
-            password: "secret",
-            session_secret: "0123456789abcdef0123456789abcdef",
+            ...adminCredentials,
             allowed_cidrs: [],
         },
         data_dir: "/tmp/instapod-test",
@@ -152,8 +153,9 @@ describe("mergeConfigUpdate", () => {
         expect(merged.instapaper.consumer_secret).toBe("cs");
         expect(merged.instapaper.password).toBe("pass");
         expect(merged.translation.api_key).toBe("sk-test");
-        expect(merged.admin?.password).toBe("secret");
-        expect(merged.admin?.session_secret).toBe("0123456789abcdef0123456789abcdef");
+        expect(merged.admin?.password).toBeUndefined();
+        expect(merged.admin?.password_hash).toBe(adminCredentials.password_hash);
+        expect(merged.admin?.session_secret).toBe(adminCredentials.session_secret);
         expect(merged.admin?.allowed_cidrs).toEqual(["127.0.0.0/8"]);
         expect(merged.server).toEqual({
             port: 9090,
@@ -246,6 +248,8 @@ describe("admin trigger", () => {
         expect(maskedConfig.instapaper.password).toBe("");
         expect(maskedConfig.translation.api_key).toBe("");
         expect(maskedConfig.admin.password).toBe("••••••••");
+        expect(maskedConfig.admin).not.toHaveProperty("password_hash");
+        expect(maskedConfig.admin).not.toHaveProperty("session_secret");
         expect(maskedConfig.feed_access).toEqual({
             enabled: false,
             token: "",

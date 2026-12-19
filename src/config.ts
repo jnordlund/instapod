@@ -1,5 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { isIP } from "node:net";
+import { PASSWORD_HASH_FORMAT, secureAdminCredentials } from "./admin-credentials.js";
 import yaml from "js-yaml";
 import cron from "node-cron";
 import type { AppConfig } from "./types.js";
@@ -51,45 +53,46 @@ function isMissing(value: unknown): boolean {
     return value === undefined || value === null || value === "";
 }
 
-function applyEnvOverrides(config: Record<string, unknown>): void {
-    const envMap: Record<string, string> = {
-        INSTAPAPER_CONSUMER_KEY: "instapaper.consumer_key",
-        INSTAPAPER_CONSUMER_SECRET: "instapaper.consumer_secret",
-        INSTAPAPER_USERNAME: "instapaper.username",
-        INSTAPAPER_PASSWORD: "instapaper.password",
-        TRANSLATION_API_BASE: "translation.api_base",
-        TRANSLATION_API_KEY: "translation.api_key",
-        TRANSLATION_MODEL: "translation.model",
-        TRANSLATION_TARGET_LANGUAGE: "translation.target_language",
-        TTS_VOICE: "tts.voice",
-        TTS_PROVIDER: "tts.provider",
-        TTS_RATE: "tts.rate",
-        TTS_PITCH: "tts.pitch",
-        TTS_OPENAI_API_MODE: "tts.openai.api_mode",
-        TTS_OPENAI_API_BASE: "tts.openai.api_base",
-        TTS_OPENAI_API_KEY: "tts.openai.api_key",
-        TTS_OPENAI_MODEL: "tts.openai.model",
-        TTS_OPENAI_VOICE: "tts.openai.voice",
-        TTS_OPENAI_INSTRUCTIONS: "tts.openai.instructions",
-        TTS_OPENAI_SPEED: "tts.openai.speed",
-        SPOTIFY_UPLOAD_ENABLED: "spotify_upload.enabled",
-        SPOTIFY_UPLOAD_CLI_PATH: "spotify_upload.cli_path",
-        SPOTIFY_UPLOAD_SHOW_ID: "spotify_upload.show_id",
-        SPOTIFY_UPLOAD_NEW_SHOW: "spotify_upload.new_show",
-        SPOTIFY_UPLOAD_LANGUAGE: "spotify_upload.language",
-        SPOTIFY_UPLOAD_SUMMARY: "spotify_upload.summary",
-        SPOTIFY_UPLOAD_IMAGE_PATH: "spotify_upload.image_path",
-        SPOTIFY_UPLOAD_WAIT_FOR_READY: "spotify_upload.wait_for_ready",
-        SPOTIFY_UPLOAD_EPISODE_LIMIT: "spotify_upload.episode_limit",
-        SPOTIFY_UPLOAD_AUTO_DELETE_OLDEST: "spotify_upload.auto_delete_oldest",
-        FEED_ACCESS_ENABLED: "feed_access.enabled",
-        FEED_ACCESS_TOKEN: "feed_access.token",
-        SERVER_PORT: "server.port",
-        SERVER_BASE_URL: "server.base_url",
-        DATA_DIR: "data_dir",
-    };
+export const ENV_OVERRIDES: Record<string, string> = {
+    INSTAPAPER_CONSUMER_KEY: "instapaper.consumer_key",
+    INSTAPAPER_CONSUMER_SECRET: "instapaper.consumer_secret",
+    INSTAPAPER_USERNAME: "instapaper.username",
+    INSTAPAPER_PASSWORD: "instapaper.password",
+    TRANSLATION_API_BASE: "translation.api_base",
+    TRANSLATION_API_KEY: "translation.api_key",
+    TRANSLATION_MODEL: "translation.model",
+    TRANSLATION_TARGET_LANGUAGE: "translation.target_language",
+    TTS_VOICE: "tts.voice",
+    TTS_PROVIDER: "tts.provider",
+    TTS_RATE: "tts.rate",
+    TTS_PITCH: "tts.pitch",
+    TTS_OPENAI_API_MODE: "tts.openai.api_mode",
+    TTS_OPENAI_API_BASE: "tts.openai.api_base",
+    TTS_OPENAI_API_KEY: "tts.openai.api_key",
+    TTS_OPENAI_MODEL: "tts.openai.model",
+    TTS_OPENAI_VOICE: "tts.openai.voice",
+    TTS_OPENAI_INSTRUCTIONS: "tts.openai.instructions",
+    TTS_OPENAI_SPEED: "tts.openai.speed",
+    SPOTIFY_UPLOAD_ENABLED: "spotify_upload.enabled",
+    SPOTIFY_UPLOAD_CLI_PATH: "spotify_upload.cli_path",
+    SPOTIFY_UPLOAD_SHOW_ID: "spotify_upload.show_id",
+    SPOTIFY_UPLOAD_NEW_SHOW: "spotify_upload.new_show",
+    SPOTIFY_UPLOAD_LANGUAGE: "spotify_upload.language",
+    SPOTIFY_UPLOAD_SUMMARY: "spotify_upload.summary",
+    SPOTIFY_UPLOAD_IMAGE_PATH: "spotify_upload.image_path",
+    SPOTIFY_UPLOAD_WAIT_FOR_READY: "spotify_upload.wait_for_ready",
+    SPOTIFY_UPLOAD_EPISODE_LIMIT: "spotify_upload.episode_limit",
+    SPOTIFY_UPLOAD_AUTO_DELETE_OLDEST: "spotify_upload.auto_delete_oldest",
+    FEED_ACCESS_ENABLED: "feed_access.enabled",
+    FEED_ACCESS_TOKEN: "feed_access.token",
+    SERVER_PORT: "server.port",
+    SERVER_BASE_URL: "server.base_url",
+    DATA_DIR: "data_dir",
+};
 
-    for (const [envKey, configPath] of Object.entries(envMap)) {
+export function applyEnvOverrides(input: AppConfig | Record<string, unknown>): void {
+    const config = input as Record<string, unknown>;
+    for (const [envKey, configPath] of Object.entries(ENV_OVERRIDES)) {
         const envValue = process.env[envKey];
         if (envValue === undefined) continue;
 
@@ -289,6 +292,14 @@ function rejectUnknownKeys(
     }
 }
 
+function isProxyAddress(value: unknown): boolean {
+    if (typeof value !== "string") return false;
+    const [address, prefix, ...rest] = value.split("/");
+    const family = isIP(address);
+    if (!family || rest.length || address.includes("%")) return false;
+    return prefix === undefined || (/^[1-9]\d{0,2}$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128));
+}
+
 function requirePort(
     config: Record<string, unknown>,
     path: string,
@@ -398,7 +409,7 @@ export function validateConfig(
         "auto_delete_oldest",
     ], issues);
     rejectUnknownKeys(config, "schedule", ["cron"], issues);
-    rejectUnknownKeys(config, "server", ["port", "base_url"], issues);
+    rejectUnknownKeys(config, "server", ["port", "base_url", "trusted_proxies"], issues);
     rejectUnknownKeys(config, "feed", [
         "title",
         "description",
@@ -412,6 +423,7 @@ export function validateConfig(
     ], issues);
     rejectUnknownKeys(config, "admin", [
         "password",
+        "password_hash",
         "allowed_cidrs",
         "session_secret",
     ], issues);
@@ -461,6 +473,10 @@ export function validateConfig(
 
     requireCronExpression(config, "schedule.cron", issues);
     requirePort(config, "server.port", issues);
+    const proxies = getNestedValue(config, "server.trusted_proxies");
+    if (proxies !== undefined && (!Array.isArray(proxies) || !proxies.every(isProxyAddress))) {
+        issues.push("server.trusted_proxies must be an array of IP addresses or CIDR ranges");
+    }
     if (mode === "runnable") {
         requireHttpUrl(config, "server.base_url", issues);
     } else {
@@ -496,6 +512,12 @@ export function validateConfig(
             issues.push("admin must be an object");
         } else {
             optionalString(config, "admin.password", issues, { allowEmpty: false, minLength: 4 });
+            if (admin.password_hash !== undefined) {
+                if (typeof admin.password_hash !== "string" || !PASSWORD_HASH_FORMAT.test(admin.password_hash)) {
+                    issues.push("admin.password_hash must be a supported password hash");
+                }
+                if (admin.password !== undefined) issues.push("admin.password and password_hash cannot both be set");
+            }
             optionalString(config, "admin.session_secret", issues, { allowEmpty: false, minLength: 16 });
             optionalStringArray(config, "admin.allowed_cidrs", issues);
         }
@@ -519,9 +541,23 @@ export function loadConfig(
     configPath?: string,
     options: ConfigValidationOptions = {}
 ): AppConfig {
-    const filePath = configPath ?? process.env.CONFIG_PATH ?? "config.yaml";
-    const resolved = resolve(filePath);
+    const raw = readConfigFile(resolve(configPath ?? process.env.CONFIG_PATH ?? "config.yaml"));
+    applyDefaults(raw);
+    applyEnvOverrides(raw);
+    validateConfig(raw, options);
+    return raw;
+}
 
+/** Only the server upgrades credentials. Pipeline children must never write the config. */
+export function loadServerConfig(configPath?: string): AppConfig {
+    const config = loadConfig(configPath, { mode: "draft" });
+    if (config.admin?.password || (config.admin?.password_hash && !config.admin.session_secret)) {
+        return saveConfig(config, configPath, { mode: "draft" });
+    }
+    return config;
+}
+
+function readConfigFile(resolved: string): Record<string, unknown> {
     let raw: Record<string, unknown> = {};
 
     try {
@@ -544,29 +580,47 @@ export function loadConfig(
         }
     }
 
-    applyDefaults(raw);
-    applyEnvOverrides(raw);
-    validateConfig(raw, options);
-
     return raw;
 }
 
-/**
- * Save config back to the YAML file on disk.
- */
+/** Restore the underlying YAML value (or its absence) for every environment-controlled field. */
+function withoutEnvOverrides(config: AppConfig, resolved: string): Record<string, unknown> {
+    const output = structuredClone(config) as unknown as Record<string, unknown>;
+    const paths = Object.entries(ENV_OVERRIDES).filter(([key]) => process.env[key] !== undefined);
+    if (paths.length === 0) return output;
+
+    const original = readConfigFile(resolved);
+    for (const [, path] of paths) {
+        const parts = path.split(".");
+        const key = parts.pop()!;
+        const parent = parts.length ? getNestedValue(output, parts.join(".")) : output;
+        if (!isRecord(parent)) continue;
+        const previous = getNestedValue(original, path);
+        if (previous === undefined) delete parent[key];
+        else parent[key] = previous;
+    }
+    return output;
+}
+
+/** Return the effective runtime settings after saving, including any updated credentials. */
 export function saveConfig(
     config: AppConfig,
     configPath?: string,
     options: ConfigValidationOptions = {}
-): void {
+): AppConfig {
     validateConfig(config, options);
+    const effective = structuredClone(config);
+    if (effective.admin) effective.admin = secureAdminCredentials(effective.admin);
+    applyEnvOverrides(effective);
+    validateConfig(effective, options);
 
-    const filePath = configPath ?? process.env.CONFIG_PATH ?? "config.yaml";
-    const resolved = resolve(filePath);
-    const yamlStr = yaml.dump(config as unknown as Record<string, unknown>, {
+    const resolved = resolve(configPath ?? process.env.CONFIG_PATH ?? "config.yaml");
+    const yamlStr = yaml.dump(withoutEnvOverrides(effective, resolved), {
         lineWidth: -1,
         quotingType: '"',
         forceQuotes: false,
     });
-    writeFileSync(resolved, yamlStr, "utf-8");
+    // The Compose configuration is a single-file bind mount, so keep its inode.
+    writeFileSync(resolved, yamlStr, { encoding: "utf-8", mode: 0o600 });
+    return effective;
 }

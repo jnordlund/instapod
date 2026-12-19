@@ -3,7 +3,9 @@
  *
  * No external dependencies — CIDR matching and session tokens are pure JS.
  */
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
+import { verifyAdminPassword } from "./admin-credentials.js";
 import type { Request, Response, NextFunction } from "express";
 import type { AppConfig } from "./types.js";
 
@@ -12,19 +14,18 @@ import type { AppConfig } from "./types.js";
 function parseIPv4(ip: string): number | null {
     // Handle IPv4-mapped IPv6 like ::ffff:192.168.1.1
     const mapped = ip.replace(/^::ffff:/, "");
-    const parts = mapped.split(".");
-    if (parts.length !== 4) return null;
-    const nums = parts.map(Number);
-    if (nums.some((n) => isNaN(n) || n < 0 || n > 255)) return null;
+    if (isIP(mapped) !== 4) return null;
+    const nums = mapped.split(".").map(Number);
     return ((nums[0] << 24) | (nums[1] << 16) | (nums[2] << 8) | nums[3]) >>> 0;
 }
 
 function cidrMatchIPv4(ip: string, cidr: string): boolean {
-    const [network, prefixStr] = cidr.split("/");
-    const prefix = parseInt(prefixStr, 10);
+    const [network, prefixStr, ...rest] = cidr.split("/");
+    if (rest.length || !/^\d+$/.test(prefixStr)) return false;
+    const prefix = Number(prefixStr);
     const ipNum = parseIPv4(ip);
     const netNum = parseIPv4(network);
-    if (ipNum === null || netNum === null || isNaN(prefix)) return false;
+    if (ipNum === null || netNum === null || prefix > 32) return false;
     if (prefix === 0) return true;
     const mask = (~0 << (32 - prefix)) >>> 0;
     return (ipNum & mask) === (netNum & mask);
@@ -50,10 +51,6 @@ export function isAllowed(ip: string, cidrs: string[]): boolean {
 const SESSION_COOKIE = "instapod_session";
 const SESSION_MAX_AGE = 7 * 24 * 3600 * 1000; // 7 days
 
-function getSecret(config: AppConfig): string {
-    return config.admin?.session_secret || "instapod-default-secret-change-me";
-}
-
 function createSessionToken(secret: string): string {
     const payload = JSON.stringify({
         iat: Date.now(),
@@ -65,13 +62,14 @@ function createSessionToken(secret: string): string {
 }
 
 function verifySessionToken(token: string, secret: string): boolean {
-    const [encoded, sig] = token.split(".");
-    if (!encoded || !sig) return false;
+    const [encoded, sig, ...rest] = token.split(".");
+    if (!encoded || !sig || rest.length) return false;
     const expected = createHmac("sha256", secret).update(encoded).digest("base64url");
-    if (sig !== expected) return false;
+    const actual = Buffer.from(sig);
+    if (actual.length !== expected.length || !timingSafeEqual(actual, Buffer.from(expected))) return false;
     try {
         const payload = JSON.parse(Buffer.from(encoded, "base64url").toString());
-        return payload.exp > Date.now();
+        return Number.isSafeInteger(payload.exp) && payload.exp > Date.now();
     } catch {
         return false;
     }
@@ -88,7 +86,7 @@ export function createIpFilter(getConfig: () => AppConfig) {
             next();
         } else {
             console.log(`[auth] Blocked ${req.method} ${req.originalUrl} from ${clientIp}`);
-            res.status(403).send(render403Page(clientIp));
+            res.status(403).send(render403Page(isIP(clientIp) ? clientIp : "unknown"));
         }
     };
 }
@@ -98,8 +96,9 @@ export function createIpFilter(getConfig: () => AppConfig) {
 export function createAuthGuard(getConfig: () => AppConfig) {
     return (req: Request, res: Response, next: NextFunction): void => {
         const config = getConfig();
-        const hasPassword = !!config.admin?.password;
-        const url = req.originalUrl;
+        const hasPassword = Boolean(config.admin?.password_hash || config.admin?.password);
+        const url = req.originalUrl.split("?", 1)[0].replace(/\/$/, "");
+        const adminPage = req.method === "GET" && url === "/admin";
 
         // Setup endpoint is always accessible (within IP filter)
         if (url === "/api/admin/setup" && req.method === "POST") {
@@ -109,7 +108,7 @@ export function createAuthGuard(getConfig: () => AppConfig) {
 
         // No password set — only allow admin page (shows setup) and setup POST
         if (!hasPassword) {
-            if (url === "/admin") {
+            if (adminPage) {
                 res.send(renderSetupPage());
                 return;
             }
@@ -127,13 +126,14 @@ export function createAuthGuard(getConfig: () => AppConfig) {
         const cookies = parseCookies(req.headers.cookie || "");
         const token = cookies[SESSION_COOKIE];
 
-        if (token && verifySessionToken(token, getSecret(config))) {
+        const secret = config.admin?.session_secret;
+        if (secret && token && verifySessionToken(token, secret)) {
             next();
             return;
         }
 
         // No valid session — show login page for GET /admin, 401 for API
-        if (url === "/admin") {
+        if (adminPage) {
             res.send(renderLoginPage());
             return;
         }
@@ -143,11 +143,11 @@ export function createAuthGuard(getConfig: () => AppConfig) {
 
 // ── Auth route handlers ──
 
-export function handleLogin(
+export async function handleLogin(
     req: Request,
     res: Response,
     getConfig: () => AppConfig
-): void {
+): Promise<void> {
     const clientIp = req.ip || req.socket.remoteAddress || "";
 
     // Rate limit login attempts
@@ -160,20 +160,26 @@ export function handleLogin(
     const { password } = req.body || {};
     const config = getConfig();
 
-    if (!password || password !== config.admin?.password) {
+    const admin = config.admin;
+    if (typeof password !== "string" || !password || !admin?.password_hash || !admin.session_secret ||
+        !await verifyAdminPassword(password, admin.password_hash)) {
         res.status(401).json({ error: "Invalid password" });
         return;
     }
 
     clearLoginRateLimit(clientIp);
-    const token = createSessionToken(getSecret(config));
-    res.cookie(SESSION_COOKIE, token, {
+    issueSession(req, res, admin.session_secret);
+    res.json({ status: "ok" });
+}
+
+export function issueSession(req: Request, res: Response, secret: string): void {
+    res.cookie(SESSION_COOKIE, createSessionToken(secret), {
+        secure: req.secure,
         httpOnly: true,
         maxAge: SESSION_MAX_AGE,
         sameSite: "lax",
         path: "/",
     });
-    res.json({ status: "ok" });
 }
 
 export function handleSetup(
@@ -181,10 +187,10 @@ export function handleSetup(
     res: Response,
     getConfig: () => AppConfig,
     setConfig: (c: AppConfig) => void,
-    saveConfigFn: (c: AppConfig) => void
+    saveConfigFn: (c: AppConfig) => AppConfig
 ): void {
     const config = getConfig();
-    if (config.admin?.password) {
+    if (config.admin?.password_hash || config.admin?.password) {
         res.status(400).json({ error: "Password already set. Use login instead." });
         return;
     }
@@ -195,34 +201,14 @@ export function handleSetup(
         return;
     }
 
-    // Generate session secret
-    const sessionSecret = randomBytes(32).toString("hex");
-
-    const updated = {
-        ...config,
-        admin: {
-            ...config.admin,
-            password,
-            session_secret: sessionSecret,
-        },
-    };
-
-    saveConfigFn(updated);
+    const updated = saveConfigFn({ ...config, admin: { ...config.admin, password } });
     setConfig(updated);
-
-    // Auto-login after setup
-    const token = createSessionToken(sessionSecret);
-    res.cookie(SESSION_COOKIE, token, {
-        httpOnly: true,
-        maxAge: SESSION_MAX_AGE,
-        sameSite: "lax",
-        path: "/",
-    });
+    issueSession(req, res, updated.admin!.session_secret!);
     res.json({ status: "ok", message: "Password set successfully" });
 }
 
-export function handleLogout(_req: Request, res: Response): void {
-    res.clearCookie(SESSION_COOKIE, { path: "/" });
+export function handleLogout(req: Request, res: Response): void {
+    res.clearCookie(SESSION_COOKIE, { path: "/", secure: req.secure, httpOnly: true, sameSite: "lax" });
     res.json({ status: "ok" });
 }
 

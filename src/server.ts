@@ -17,7 +17,7 @@ export function createServer(
     onConfigChanged?: (config: AppConfig) => void
 ) {
     const app = express();
-    app.set("trust proxy", true);  // Needed for correct req.ip behind Docker/nginx
+    app.set("trust proxy", config.server.trusted_proxies ?? false);
     const audioDir = resolve(join(config.data_dir, "audio"));
     const feedPath = join(config.data_dir, "feed.xml");
 

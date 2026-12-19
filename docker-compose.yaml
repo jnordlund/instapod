@@ -1,6 +1,7 @@
 services:
   instapod:
     build: .
+    user: "${INSTAPOD_UID:-1000}:${INSTAPOD_GID:-1000}"
     ports:
       - "8080:8080"
     extra_hosts:

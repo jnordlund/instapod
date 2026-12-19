@@ -2,6 +2,7 @@ import cron, { type ScheduledTask } from "node-cron";
 import { spawn } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ENV_OVERRIDES } from "./config.js";
 import { addLog } from "./logs.js";
 import { resolveNodeScriptCommand } from "./node-script.js";
 import { enqueueWork, isWorkPending } from "./work-queue.js";
@@ -19,24 +20,10 @@ function buildChildEnv(): Record<string, string | undefined> {
         "PATH", "HOME", "NODE_ENV", "TZ", "XDG_CONFIG_HOME",
         // App config
         "CONFIG_PATH",
-        // Config env overrides (see config.ts applyEnvOverrides)
-        "INSTAPAPER_CONSUMER_KEY", "INSTAPAPER_CONSUMER_SECRET",
-        "INSTAPAPER_USERNAME", "INSTAPAPER_PASSWORD",
-        "TRANSLATION_API_BASE", "TRANSLATION_API_KEY",
-        "TRANSLATION_MODEL", "TRANSLATION_TARGET_LANGUAGE",
-        "TTS_VOICE", "TTS_RATE", "TTS_PITCH", "TTS_PROVIDER",
-        "TTS_OPENAI_API_MODE", "TTS_OPENAI_API_BASE", "TTS_OPENAI_API_KEY",
-        "TTS_OPENAI_MODEL", "TTS_OPENAI_VOICE", "TTS_OPENAI_INSTRUCTIONS", "TTS_OPENAI_SPEED",
-        "SPOTIFY_UPLOAD_ENABLED", "SPOTIFY_UPLOAD_CLI_PATH",
-        "SPOTIFY_UPLOAD_SHOW_ID", "SPOTIFY_UPLOAD_NEW_SHOW",
-        "SPOTIFY_UPLOAD_LANGUAGE", "SPOTIFY_UPLOAD_SUMMARY",
-        "SPOTIFY_UPLOAD_IMAGE_PATH", "SPOTIFY_UPLOAD_WAIT_FOR_READY",
-        "SPOTIFY_UPLOAD_EPISODE_LIMIT", "SPOTIFY_UPLOAD_AUTO_DELETE_OLDEST",
+        ...Object.keys(ENV_OVERRIDES),
         "SAVE_TO_SPOTIFY_AUTH_TOKEN", "SAVE_TO_SPOTIFY_BACKEND_URL",
         "SAVE_TO_SPOTIFY_TIMEOUT", "SAVE_TO_SPOTIFY_CLIENT_ID",
         "SAVE_TO_SPOTIFY_NO_UPDATE_CHECK",
-        "SERVER_PORT", "SERVER_BASE_URL",
-        "DATA_DIR",
     ];
 
     const env: Record<string, string | undefined> = {};

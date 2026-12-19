@@ -29,7 +29,7 @@ describe("TTS configuration", () => {
         expect(config.tts.openai).toEqual(DEFAULT_OPENAI_TTS);
         expect(config.tts.openai?.api_key).toBe("");
     });
-    it("applies and validates environment overrides and persists them in YAML", () => {
+    it("applies and validates environment overrides without persisting them in YAML", () => {
         const path = configFile();
         vi.stubEnv("TTS_PROVIDER", "openai");
         vi.stubEnv("TTS_OPENAI_API_MODE", "speech");
@@ -42,7 +42,7 @@ describe("TTS configuration", () => {
         const config = loadConfig(path);
         expect(config.tts.openai).toMatchObject({ api_mode: "speech", model: "local-tts", voice: "local-voice", api_key: "", speed: 1.25, instructions: "Calm narration" });
         saveConfig(config, path);
-        expect(readFileSync(path, "utf-8")).toContain("speed: 1.25");
+        expect(readFileSync(path, "utf-8")).not.toContain("speed: 1.25");
         expect(loadConfig(path).tts).toEqual(config.tts);
         vi.stubEnv("TTS_OPENAI_SPEED", "fast");
         expect(() => loadConfig(path)).toThrow("tts.openai.speed");
@@ -69,7 +69,7 @@ describe("TTS configuration", () => {
     ])("rejects malformed nested settings: %s", (yaml) => {
         expect(() => loadConfig(configFile(yaml), { mode: "draft" })).toThrow();
     });
-    it("loads and persists Realtime through YAML and environment overrides without changing the Edge default", () => {
+    it("keeps Realtime environment overrides in effect across saves without changing the Edge default", () => {
         const path = configFile();
         vi.stubEnv("TTS_OPENAI_API_MODE", "realtime");
         vi.stubEnv("TTS_OPENAI_MODEL", "gpt-realtime-2.1-mini");

@@ -75,14 +75,15 @@ export function getOnboardingStatus(
     ]);
     const firstRunComplete = Boolean(state.lastRun) || state.episodeCount > 0;
     const ttsReady = getTtsConfigIssues(config.tts).length === 0;
+    const hasAdminPassword = Boolean(config.admin?.password_hash || config.admin?.password);
 
     const steps: OnboardingStep[] = [
         step(
             "admin",
             "Admin password",
-            config.admin?.password ? "complete" : "missing",
+            hasAdminPassword ? "complete" : "missing",
             true,
-            config.admin?.password
+            hasAdminPassword
                 ? "Admin access is protected."
                 : "Set the admin password before configuring the app.",
             "Set password"

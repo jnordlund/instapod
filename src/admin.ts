@@ -11,6 +11,7 @@ import { SpotifyRetryError, SpotifyRetryManager, spotifyRetryIssue } from "./spo
 import { getSpotifyCapacity } from "./spotify-capacity.js";
 import {
   ConfigValidationError,
+  applyEnvOverrides,
   type ConfigValidationMode,
   saveConfig,
   validateConfig,
@@ -40,6 +41,7 @@ import {
   handleLogin,
   handleSetup,
   handleLogout,
+  issueSession,
 } from "./admin-auth.js";
 
 /**
@@ -78,7 +80,9 @@ export function createAdminRouter(
   router.use(["/admin", "/api"], createAuthGuard(getConfig));
 
   // ── Auth routes ──
-  router.post("/api/admin/login", (req, res) => handleLogin(req, res, getConfig));
+  router.post("/api/admin/login", (req, res, next) => {
+    handleLogin(req, res, getConfig).catch(next);
+  });
   router.post("/api/admin/setup", (req, res) => handleSetup(
     req,
     res,
@@ -105,10 +109,11 @@ export function createAdminRouter(
       masked.tts.openai.api_key = maskConfiguredSecret(masked.tts.openai.api_key);
     }
     if (masked.admin) {
-      masked.admin.password = maskConfiguredSecret(masked.admin.password);
+      masked.admin.password = maskConfiguredSecret(masked.admin.password_hash ?? masked.admin.password);
+      delete masked.admin.password_hash;
       delete masked.admin.session_secret;
     }
-    res.json(masked);
+    res.set("Cache-Control", "no-store").json(masked);
   });
 
   // ── API: Update config ──
@@ -118,9 +123,12 @@ export function createAdminRouter(
       const current = getConfig();
       const merged = mergeConfigUpdate(current, updates);
 
-      saveConfig(merged, undefined, { mode: "draft" });
-      setConfig(merged);
-      onConfigChanged?.(merged);
+      const saved = saveConfig(merged, undefined, { mode: "draft" });
+      setConfig(saved);
+      if (saved.admin?.session_secret && saved.admin.session_secret !== current.admin?.session_secret) {
+        issueSession(req, res, saved.admin.session_secret);
+      }
+      onConfigChanged?.(saved);
 
       res.json({ status: "ok", message: "Configuration saved" });
     } catch (err) {
@@ -429,18 +437,19 @@ export function createAdminRouter(
       const current = getConfig();
       const result = await installSaveToSpotify(current);
 
-        if (result.ok) {
-          const merged = JSON.parse(JSON.stringify(current)) as AppConfig;
-          merged.spotify_upload = {
-            enabled: merged.spotify_upload?.enabled ?? false,
-            language: merged.spotify_upload?.language ?? merged.feed.language ?? "sv",
-            wait_for_ready: merged.spotify_upload?.wait_for_ready ?? false,
-            ...merged.spotify_upload,
-            cli_path: result.cliPath,
-          };
-          saveConfig(merged, undefined, { mode: "draft" });
-        setConfig(merged);
-        onConfigChanged?.(merged);
+      if (result.ok) {
+        // Other settings, including the admin password, could have changed during installation.
+        const merged = structuredClone(getConfig());
+        merged.spotify_upload = {
+          enabled: false,
+          language: merged.feed.language || "sv",
+          wait_for_ready: false,
+          ...merged.spotify_upload,
+          cli_path: result.cliPath,
+        };
+        const saved = saveConfig(merged, undefined, { mode: "draft" });
+        setConfig(saved);
+        onConfigChanged?.(saved);
       }
 
       res.status(result.ok ? 200 : 500).json(result);
@@ -524,21 +533,16 @@ export function mergeConfigUpdate(
     throw new ConfigValidationError(["Config update must be an object"]);
   }
 
+  assertSafeKeys(updates);
   const typedUpdates = updates as Partial<AppConfig>;
-  const merged = deepMerge(
-    JSON.parse(JSON.stringify(current)),
-    typedUpdates as Record<string, any>
-  ) as AppConfig;
-
-  // Pipeline children reapply environment overrides. Keep the displayed deletion policy in sync.
-  if (current.spotify_upload && merged.spotify_upload) {
-    if (process.env.SPOTIFY_UPLOAD_AUTO_DELETE_OLDEST !== undefined) {
-      merged.spotify_upload.auto_delete_oldest = current.spotify_upload.auto_delete_oldest;
-    }
-    if (process.env.SPOTIFY_UPLOAD_EPISODE_LIMIT !== undefined) {
-      merged.spotify_upload.episode_limit = current.spotify_upload.episode_limit;
-    }
+  if (typedUpdates.admin?.password_hash !== undefined || typedUpdates.admin?.session_secret !== undefined) {
+    throw new ConfigValidationError(["Admin hashes and session secrets are managed by the server"]);
   }
+  if (typedUpdates.server?.trusted_proxies !== undefined &&
+      JSON.stringify(typedUpdates.server.trusted_proxies) !== JSON.stringify(current.server.trusted_proxies)) {
+    throw new ConfigValidationError(["server.trusted_proxies can only be changed in the YAML file"]);
+  }
+  const merged = deepMerge(structuredClone(current), typedUpdates) as AppConfig;
 
   // Don't overwrite masked fields
   if (typedUpdates.instapaper?.password === "••••••••") {
@@ -553,14 +557,14 @@ export function mergeConfigUpdate(
   if (typedUpdates.tts?.openai?.api_key === "••••••••" && merged.tts.openai) {
     merged.tts.openai.api_key = current.tts.openai?.api_key ?? "";
   }
-  // Preserve admin secrets
-  if (merged.admin) {
-    if (typedUpdates.admin?.password === "••••••••") {
-      merged.admin.password = current.admin?.password;
-    }
-    merged.admin.session_secret = current.admin?.session_secret;
+  if (typedUpdates.admin?.password === "••••••••") {
+    if (current.admin?.password) merged.admin!.password = current.admin.password;
+    else delete merged.admin!.password;
+  } else if (typedUpdates.admin?.password !== undefined) {
+    delete merged.admin!.password_hash;
   }
 
+  applyEnvOverrides(merged);
   validateConfig(merged, { mode });
   return merged;
 }
@@ -594,18 +598,23 @@ function maskConfiguredSecret(value: unknown): string {
   return typeof value === "string" && value.trim().length > 0 ? "••••••••" : "";
 }
 
+function assertSafeKeys(value: object, depth = 0): void {
+  if (depth > 8) throw new ConfigValidationError(["Config update is nested too deeply"]);
+  for (const [key, child] of Object.entries(value)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") {
+      throw new ConfigValidationError(["Unsupported configuration key"]);
+    }
+    if (child && typeof child === "object") assertSafeKeys(child, depth + 1);
+  }
+}
+
 function deepMerge(target: Record<string, any>, source: Record<string, any>): Record<string, any> {
-  for (const key of Object.keys(source)) {
-    if (
-      source[key] &&
-      typeof source[key] === "object" &&
-      !Array.isArray(source[key]) &&
-      target[key] &&
-      typeof target[key] === "object"
-    ) {
-      deepMerge(target[key], source[key]);
+  for (const [key, value] of Object.entries(source)) {
+    if (Object.hasOwn(target, key) && target[key] && typeof target[key] === "object" &&
+        !Array.isArray(target[key]) && value && typeof value === "object" && !Array.isArray(value)) {
+      deepMerge(target[key], value);
     } else {
-      target[key] = source[key];
+      target[key] = value;
     }
   }
   return target;

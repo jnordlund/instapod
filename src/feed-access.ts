@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import type { AppConfig } from "./types.js";
 
 export const FEED_ACCESS_TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
@@ -38,7 +39,10 @@ export function isFeedAccessToken(value: string): boolean {
 }
 
 export function isFeedAccessAllowed(config: AppConfig, token: string): boolean {
-    return isTokenAccessEnabled(config) && token === config.feed_access.token;
+    if (!isTokenAccessEnabled(config) || !isFeedAccessToken(token)) return false;
+    const actual = Buffer.from(token);
+    const expected = Buffer.from(config.feed_access.token);
+    return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
 export function isFeedAccessEnabled(config: AppConfig): boolean {

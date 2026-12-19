@@ -50,6 +50,7 @@ schedule:
 server:
   port: 8080
   base_url: "https://pod.example.com"
+  trusted_proxies: []  # Only the IPs or CIDRs of your reverse proxies. Restart to apply.
 
 feed:
   title: "Mina Artiklar"
@@ -62,7 +63,7 @@ feed_access:
   token: ""  # Generate in Admin -> Configuration -> Server & Feed
 
 admin:
-  # password: ""  # Set on first visit to /admin
+  # Set the password at /admin. Instapod generates password_hash and session_secret.
   allowed_cidrs:
     - "10.0.0.0/8"
     - "172.16.0.0/12"

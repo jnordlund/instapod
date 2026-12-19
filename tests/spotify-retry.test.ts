@@ -1,3 +1,4 @@
+import { secureAdminCredentials } from "../src/admin-credentials.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import { IncomingMessage, ServerResponse } from "node:http";
@@ -24,6 +25,8 @@ vi.mock("../src/spotify.js", async importOriginal => ({
     listSpotifyEpisodes: vi.fn(),
     deleteSpotifyEpisode: vi.fn(),
 }));
+
+const testAdmin = secureAdminCredentials({ password: "test-password", allowed_cidrs: [] });
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -63,7 +66,7 @@ function setup() {
     const config = loadConfig(join(dir, "config.yaml"), { mode: "draft" });
     config.data_dir = dir;
     config.spotify_upload = { enabled: true, cli_path: "save-to-spotify", language: "sv", wait_for_ready: false };
-    config.admin = { password: "test-password", session_secret: "0123456789abcdef0123456789abcdef", allowed_cidrs: [] };
+    config.admin = structuredClone(testAdmin);
     mkdirSync(join(dir, "audio"));
     writeFileSync(join(dir, "audio", "123.mp3"), "existing audio");
     const state = new StateManager(dir);

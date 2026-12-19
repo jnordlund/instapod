@@ -35,7 +35,9 @@ Instapaper → Fetch articles → Translate (LLM) → Text-to-Speech → RSS Fee
 ### 1. Create a config file
 
 ```bash
+mkdir -p data
 touch config.yaml
+chmod 600 config.yaml
 ```
 
 Instapod can start with an empty config file. The admin UI will guide you through the required setup.
@@ -44,19 +46,21 @@ If you prefer editing YAML by hand, copy [`config.example.yaml`](config.example.
 
 ### 2. Run with Docker (recommended)
 
+The container runs as an unprivileged user (UID and GID 1000 by default). Both `./data` and `./config.yaml` must be writable. On Linux, if your files belong to another non-root user, set `INSTAPOD_UID` and `INSTAPOD_GID` in your Compose `.env` to that owner’s numeric IDs. Run `id -u` and `id -g` to check your own IDs. For an existing installation, [review the upgrade steps](#upgrading-an-existing-installation) first.
+
 ```bash
 docker compose up --build -d
 ```
 
-Open `http://localhost:8080/admin`, set an admin password, and complete the **Setup** tab.
+Keep the server on a trusted network during first setup. Open `http://localhost:8080/admin`, set an admin password, and complete the **Setup** tab.
 
 The feed is available at `http://localhost:8080/feed` once setup is complete and the pipeline has run. If feed access protection is enabled, use the tokenized URL shown in the admin UI instead.
 
 ### 3. Run locally
 
 ```bash
-npm install
-npm run dev
+npm ci
+DATA_DIR=./data npm run dev
 ```
 
 Open `http://localhost:8080/admin`, set an admin password, and complete the **Setup** tab.
@@ -82,6 +86,28 @@ Open `http://localhost:8080/admin`, go to **Configuration → Spotify Upload**, 
 4. Enable **Upload new episodes to Spotify** and save the configuration
 
 Newly processed episodes will then be uploaded with Spotify's `save-to-spotify` CLI.
+
+## Upgrading an existing installation
+
+1. Stop Instapod after any active import or Spotify upload completes. Back up `config.yaml` and `data/`, including MP3s and Spotify credentials. Keep backups private.
+2. Check write access for the container user. Files from an older root-run container may need their ownership adjusted, including existing audio, state, Spotify CLI and token directories.
+3. If you run a reverse proxy, configure [trusted proxies](#admin-access-and-reverse-proxies) before restarting. Then rebuild with `docker compose up --build -d`.
+4. Sign in with your existing password. On first startup the server replaces legacy `admin.password` with a salted scrypt `admin.password_hash` and generates a new `admin.session_secret`. This rewrite also reformats YAML and removes comments. Existing sessions expire. Subsequent password changes sign out other devices.
+
+## Admin access and reverse proxies
+
+By default, the server uses the direct peer address for admin access and login rate limits. Behind a reverse proxy, that address may be the proxy itself. Set `server.trusted_proxies` in YAML to the exact proxy addresses or narrow CIDR ranges, then restart. The proxy must overwrite the forwarded client and protocol headers. For example, with a proxy at `192.0.2.10` and admins on `192.168.10.0/24`, use the following settings.
+
+```yaml
+server:
+  trusted_proxies: ["192.0.2.10"]
+admin:
+  allowed_cidrs: ["192.168.10.0/24"]
+```
+
+Restrict direct access to the application port when using a proxy. Serve admin traffic over HTTPS and forward `X-Forwarded-Proto: https` so Instapod sets the Secure cookie flag. See [Express behind proxies](https://expressjs.com/en/guide/behind-proxies/). An empty `admin.allowed_cidrs` list disables IP filtering.
+
+Environment variables override YAML settings. Saving the form preserves the underlying file values for overridden fields, including API keys and feed tokens. To change an override, update the environment and restart. Review old config files and backups for secrets saved by earlier versions. Other service credentials entered in the form are still stored in YAML.
 
 ## Using with Instapaper
 
@@ -147,7 +173,8 @@ Instapod validates configuration in two modes:
 | `tts` | `voice`, `rate`, `pitch` | Edge TTS voice settings |
 | `spotify_upload` | `enabled`, `cli_path`, `show_id`, `new_show`, `language`, `summary`, `image_path`, `wait_for_ready`, `episode_limit`, `auto_delete_oldest` | Optional upload to Spotify via `save-to-spotify` |
 | `schedule` | `cron` | How often to check for new articles |
-| `server` | `port`, `base_url` | HTTP server port and public URL for feed links |
+| `server` | `port`, `base_url`, `trusted_proxies` | HTTP port, public URL and proxy addresses |
+| `admin` | `allowed_cidrs` | Networks allowed to access admin pages and APIs |
 | `feed_access` | `enabled`, `token` | Optional tokenized feed/audio URLs |
 | `feed` | `title`, `description`, `author`, `image` | Podcast feed metadata |
 | `data_dir` | — | Where audio files and state are stored |

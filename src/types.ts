@@ -59,6 +59,7 @@ export interface ScheduleConfig {
 export interface ServerConfig {
     port: number;
     base_url: string;
+    trusted_proxies?: string[];
 }
 
 export interface FeedConfig {
@@ -75,7 +76,9 @@ export interface FeedAccessConfig {
 }
 
 export interface AdminConfig {
+    // Legacy YAML and password input from the admin form only.
     password?: string;
+    password_hash?: string;
     allowed_cidrs?: string[];
     session_secret?: string;
 }
