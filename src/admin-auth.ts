@@ -284,12 +284,14 @@ function parseCookies(header: string): Record<string, string> {
 function renderLoginPage(): string {
     return `<!DOCTYPE html>
 <html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Instapod — Login</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Instapod — Sign in</title>
+${authFontLinks()}
 <style>${authPageStyles()}</style>
 </head><body>
 <div class="auth-container">
-  <h1>🎙️ Instapod</h1>
+  <h1>Instapod</h1>
   <p class="subtitle">Enter your admin password</p>
   <form onsubmit="return doLogin(event)">
     <input type="password" id="pw" placeholder="Password" autofocus required>
@@ -321,13 +323,15 @@ async function doLogin(e) {
 function renderSetupPage(): string {
     return `<!DOCTYPE html>
 <html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
 <title>Instapod — Setup</title>
+${authFontLinks()}
 <style>${authPageStyles()}</style>
 </head><body>
 <div class="auth-container">
-  <h1>🎙️ Instapod</h1>
-  <p class="subtitle">Welcome! Set an admin password to get started.</p>
+  <h1>Instapod</h1>
+  <p class="subtitle">Set an admin password to get started.</p>
   <form onsubmit="return doSetup(event)">
     <input type="password" id="pw" placeholder="Choose a password" autofocus required minlength="4">
     <input type="password" id="pw2" placeholder="Confirm password" required minlength="4">
@@ -362,71 +366,122 @@ async function doSetup(e) {
 function render403Page(ip: string): string {
     return `<!DOCTYPE html>
 <html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
 <title>403 — Access Denied</title>
+${authFontLinks()}
 <style>${authPageStyles()}</style>
 </head><body>
 <div class="auth-container">
-  <h1>🚫</h1>
-  <p class="subtitle">Access denied</p>
-  <p style="color:#8b90a5;font-size:0.85rem;">Your IP <code>${ip}</code> is not in the allowed list.</p>
+  <h1>Access denied</h1>
+  <p class="subtitle">Your IP <code>${ip}</code> is not in the allowed list.</p>
 </div>
 </body></html>`;
 }
 
+function authFontLinks(): string {
+    return `<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">`;
+}
+
 function authPageStyles(): string {
     return `
+:root {
+  --bg: #f6f4ef;
+  --surface: #ffffff;
+  --surface2: #efece5;
+  --input-bg: #fbfaf7;
+  --border: #e3ded4;
+  --text: #191917;
+  --text2: #5f5d57;
+  --accent: #1f4e43;
+  --accent-hover: #173d34;
+  --accent-fg: #f7f5f0;
+  --danger: #b42318;
+  --focus: rgba(31, 78, 67, 0.32);
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Newsreader', Georgia, serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131412;
+    --surface: #1b1d1a;
+    --surface2: #242722;
+    --input-bg: #151714;
+    --border: #2c2f2a;
+    --text: #eae8e2;
+    --text2: #9d9b93;
+    --accent: #74a38f;
+    --accent-hover: #84b39f;
+    --accent-fg: #0f1412;
+    --danger: #f08d88;
+    --focus: rgba(116, 163, 143, 0.38);
+  }
+}
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  background: #0f1117;
-  color: #e1e4ed;
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 100vh;
+  padding: 20px;
+  -webkit-font-smoothing: antialiased;
 }
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 .auth-container {
-  background: #1a1d27;
-  border: 1px solid #2e3348;
-  border-radius: 16px;
-  padding: 40px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 36px 32px;
   width: 100%;
   max-width: 380px;
-  text-align: center;
+  text-align: left;
 }
-h1 { font-size: 1.5rem; margin-bottom: 8px;
-  background: linear-gradient(135deg,#6c63ff,#8b83ff);
-  -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-.subtitle { color: #8b90a5; margin-bottom: 24px; font-size: 0.9rem; }
+h1 {
+  font-family: var(--font-display);
+  font-size: 1.85rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+.subtitle { color: var(--text2); margin-bottom: 22px; font-size: 0.9rem; line-height: 1.45; }
 form { display: flex; flex-direction: column; gap: 12px; }
 input {
-  padding: 12px 14px;
-  background: #0f1117;
-  border: 1px solid #2e3348;
-  border-radius: 10px;
-  color: #e1e4ed;
-  font-size: 0.95rem;
+  padding: 11px 13px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.92rem;
   outline: none;
   font-family: inherit;
+  transition: border-color 150ms ease;
 }
-input:focus { border-color: #6c63ff; }
+input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
 button {
-  padding: 12px;
-  background: linear-gradient(135deg,#6c63ff,#8b83ff);
+  margin-top: 4px;
+  padding: 11px 16px;
+  background: var(--accent);
   border: none;
-  border-radius: 10px;
-  color: #fff;
-  font-size: 0.95rem;
-  font-weight: 600;
+  border-radius: 8px;
+  color: var(--accent-fg);
+  font-size: 0.9rem;
+  font-weight: 500;
   cursor: pointer;
   font-family: inherit;
-  transition: box-shadow 0.15s;
+  transition: background-color 150ms ease;
 }
-button:hover { box-shadow: 0 4px 16px rgba(108,99,255,0.3); }
-button:disabled { opacity: 0.6; cursor: default; }
-.error { color: #ef4444; font-size: 0.85rem; min-height: 1.2em; }
-code { background: #242837; padding: 2px 6px; border-radius: 4px; font-size: 0.85rem; }
+button:hover { background: var(--accent-hover); }
+button:disabled { opacity: 0.55; cursor: default; }
+button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.error { color: var(--danger); font-size: 0.84rem; min-height: 1.2em; }
+code { background: var(--surface2); padding: 2px 6px; border-radius: 4px; font-size: 0.85rem; }
+@media (prefers-reduced-motion: reduce) {
+  input, button { transition: none; }
+}
 `;
 }

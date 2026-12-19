@@ -4,22 +4,43 @@ export function renderLandingPage(): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:,">
 <title>Instapod</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg: #0f1117;
-  --surface: #1a1d27;
-  --surface2: #242837;
-  --border: #2e3348;
-  --text: #e1e4ed;
-  --text2: #8b90a5;
-  --accent: #6c63ff;
-  --accent2: #8b83ff;
-  --focus: rgba(139, 131, 255, 0.38);
+  --bg: #f6f4ef;
+  --surface: #ffffff;
+  --surface2: #efece5;
+  --border: #e3ded4;
+  --border-strong: #ccc5b7;
+  --text: #191917;
+  --text2: #5f5d57;
+  --accent: #1f4e43;
+  --accent-hover: #173d34;
+  --accent-fg: #f7f5f0;
+  --focus: rgba(31, 78, 67, 0.32);
   --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
 }
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131412;
+    --surface: #1b1d1a;
+    --surface2: #242722;
+    --border: #2c2f2a;
+    --border-strong: #3d413a;
+    --text: #eae8e2;
+    --text2: #9d9b93;
+    --accent: #74a38f;
+    --accent-hover: #84b39f;
+    --accent-fg: #0f1412;
+    --focus: rgba(116, 163, 143, 0.38);
+  }
+}
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
   font-family: var(--font);
@@ -27,6 +48,7 @@ body {
   color: var(--text);
   min-height: 100vh;
   min-height: 100svh;
+  -webkit-font-smoothing: antialiased;
 }
 .page {
   min-height: 100vh;
@@ -35,40 +57,42 @@ body {
   grid-template-rows: auto 1fr;
 }
 .topbar {
-  width: min(100%, 1040px);
+  width: min(100%, 980px);
   margin: 0 auto;
-  padding: 22px 20px;
+  padding: 24px 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  border-bottom: 1px solid var(--border);
 }
 .brand {
   color: var(--text);
-  font-size: 1rem;
-  font-weight: 700;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
   text-decoration: none;
 }
 .github-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  min-height: 38px;
+  width: 36px;
+  min-height: 36px;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
-  color: var(--text);
-  font-size: 0.88rem;
-  font-weight: 600;
+  color: var(--text2);
   text-decoration: none;
   white-space: nowrap;
-  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
 }
 .github-badge:hover {
   background: var(--surface2);
-  border-color: var(--accent2);
+  border-color: var(--border-strong);
+  color: var(--text);
 }
 .github-icon {
   width: 16px;
@@ -76,7 +100,7 @@ body {
   flex: 0 0 auto;
 }
 .main {
-  width: min(100%, 1040px);
+  width: min(100%, 980px);
   margin: 0 auto;
   padding: 72px 20px 96px;
   display: flex;
@@ -84,31 +108,26 @@ body {
   justify-content: center;
 }
 .intro {
-  width: min(100%, 620px);
+  width: min(100%, 640px);
   text-align: center;
 }
-.eyebrow {
-  color: var(--accent2);
-  font-size: 0.78rem;
-  font-weight: 700;
-  margin-bottom: 16px;
-  text-transform: uppercase;
-}
 h1 {
-  font-size: 4rem;
+  font-family: var(--font-display);
+  font-size: clamp(2.6rem, 6vw, 4.35rem);
   line-height: 1.02;
-  font-weight: 700;
-  margin-bottom: 20px;
+  letter-spacing: -0.03em;
+  font-weight: 400;
+  margin-bottom: 22px;
 }
 .summary {
   color: var(--text2);
-  font-size: 1.1rem;
-  line-height: 1.65;
+  font-size: 1.08rem;
+  line-height: 1.6;
   margin: 0 auto;
-  max-width: 560px;
+  max-width: 52ch;
 }
 .actions {
-  margin-top: 30px;
+  margin-top: 32px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -118,48 +137,50 @@ h1 {
   align-items: center;
   justify-content: center;
   min-width: 148px;
-  min-height: 46px;
-  padding: 0 18px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, var(--accent), var(--accent2));
-  color: #fff;
-  font-size: 0.95rem;
-  font-weight: 700;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 0.92rem;
+  font-weight: 500;
   text-decoration: none;
-  transition: box-shadow 0.15s ease, transform 0.15s ease;
+  transition: background-color 160ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .primary-action:hover {
-  box-shadow: 0 6px 22px rgba(108, 99, 255, 0.28);
+  background: var(--accent-hover);
   transform: translateY(-1px);
 }
+.primary-action:active {
+  transform: translateY(0);
+}
 a:focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
 @media (max-width: 560px) {
   .topbar {
     padding: 18px 16px;
   }
-  .github-badge {
-    width: 36px;
-    min-height: 36px;
-  }
   .main {
     padding: 56px 16px 80px;
     align-items: start;
   }
-  h1 {
-    font-size: 2.2rem;
+  .intro {
+    text-align: left;
   }
   .summary {
+    margin: 0;
     font-size: 1rem;
     line-height: 1.55;
   }
-}
-@media (min-width: 561px) and (max-width: 800px) {
-  h1 {
-    font-size: 3rem;
+  .actions {
+    justify-content: flex-start;
   }
+}
+@media (prefers-reduced-motion: reduce) {
+  .github-badge, .primary-action { transition: none; }
+  .primary-action:hover { transform: none; }
 }
 </style>
 </head>
@@ -175,7 +196,6 @@ a:focus-visible {
   </nav>
   <main class="main">
     <section class="intro" aria-labelledby="landing-title">
-      <p class="eyebrow">Private podcast automation</p>
       <h1 id="landing-title">Your private article-to-audio workspace.</h1>
       <p class="summary">Instapod turns saved Instapaper reads into translated audio episodes and a private podcast feed.</p>
       <div class="actions">
