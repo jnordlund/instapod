@@ -302,7 +302,7 @@ function renderEpisode(ep) {
       <button type="submit" class="episode-save">Save</button>
     </form>
     <div class="episode-panel" id="delete-${id}" hidden>
-      <div><strong>Delete from Instapod?</strong>This removes the audio file and RSS entry.</div>
+      <div><strong>Delete from Instapod?</strong>This removes the audio file and RSS entry and prevents automatic reimport. Any copy on Spotify stays unchanged.</div>
       <button onclick="closeEpisodePanel()">Cancel</button>
       <button class="episode-confirm" data-episode-id="${id}" onclick="scheduleEpisodeDelete(this.dataset.episodeId)">Delete episode</button>
     </div>
@@ -719,7 +719,8 @@ async function deleteEpisode(id) {
     if (!r.ok) throw new Error((await r.json()).error || 'Failed to delete');
     pendingDeletes.delete(id);
     document.getElementById('pending-' + id)?.remove();
-    showToast('Episode deleted');
+    showToast('Episode deleted. Re-import from Imports.');
+    if (document.getElementById('tab-imports').classList.contains('active')) loadImports();
     loadStatus();
     loadEpisodes();
   } catch (e) {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
-import type { AppConfig, ImportIssue, ImportRequest, ImportRun, ImportStage, ProcessedBookmark } from "./types.js";
+import type { AppConfig, DeletedBookmark, ImportIssue, ImportRequest, ImportRun, ImportStage, ProcessedBookmark } from "./types.js";
 import { InstapaperClient } from "./instapaper.js";
 import { articleIntro } from "./article-text.js";
 import { parseArticle } from "./parser.js";
@@ -20,6 +20,7 @@ interface Candidate {
     bookmarkId: string;
     title: string;
     originalUrl?: string;
+    deleted?: DeletedBookmark;
 }
 
 function articleUrl(raw: string): string | undefined {
@@ -32,6 +33,12 @@ function articleUrl(raw: string): string | undefined {
 async function selectArticles(
     client: InstapaperClient, config: AppConfig, state: StateManager, request: ImportRequest
 ): Promise<Candidate[]> {
+    if (request.kind === "reimport") {
+        const deleted = state.getDeletedBookmarks().find(ep => ep.bookmarkId === request.bookmarkId);
+        if (!deleted) throw new Error("Deleted episode no longer available");
+        const { bookmarkId, title, originalUrl } = deleted;
+        return [{ bookmarkId, title, originalUrl, deleted }];
+    }
     const blocked = state.getExcludedIds();
     if (request.kind === "retry") {
         const run = state.getImportHistory().find(r => r.id === request.runId);
@@ -87,7 +94,7 @@ export async function runPipeline(
         const hasErrors = run.failed > 0 || run.issues.some(issue => issue.stage === "spotify");
         run.status = hasErrors ? (run.imported ? "partial" : "failed") : "completed";
     } catch (error) {
-        run.problem = request.kind === "retry"
+        run.problem = request.kind === "retry" || request.kind === "reimport"
             ? "Could not prepare this selection. Refresh Imports and try again."
             : "Could not prepare the import. Check Instapaper access and local storage.";
         throw error;
@@ -110,17 +117,18 @@ async function processBookmark(
     state: StateManager,
     audioDir: string
 ): Promise<ImportIssue | undefined> {
-    const { bookmarkId: id, title, originalUrl } = article;
+    const { bookmarkId: id, title, originalUrl, deleted } = article;
     let stage: ImportStage = "fetch";
     try {
         const html = await client.getBookmarkText(id);
         stage = "parse";
-        const parsed = parseArticle(id, title, originalUrl ?? "", html, config.feed.language);
+        const parsed = parseArticle(id, title, originalUrl ?? deleted?.source ?? "", html, config.feed.language);
         stage = "translate";
         let translatedTitle = parsed.title;
         let textForTTS = parsed.fullText;
         if (config.translation.api_key) {
-            translatedTitle = await translateTitle(parsed.title, config.translation);
+            // A deleted episode already has a translated, possibly hand-edited title.
+            if (!deleted) translatedTitle = await translateTitle(parsed.title, config.translation);
             const translatedBody = await translateText(parsed.body, config.translation);
             const intro = articleIntro(translatedTitle, parsed.source, config.translation.target_language);
             textForTTS = `${intro}\n\n${translatedBody}`;
@@ -131,15 +139,15 @@ async function processBookmark(
         const outputPath = join(audioDir, filename);
         const duration = await synthesize(textForTTS, outputPath, config.tts);
         const episode: ProcessedBookmark = {
-            bookmarkId: id, title: translatedTitle, source: parsed.source,
+            bookmarkId: id, title: translatedTitle, source: parsed.source, originalUrl,
             filename, duration, pubDate: new Date().toISOString(),
         };
 
-        // Save the playable episode before even checking Spotify capacity.
+        // Save the playable episode before even checking Spotify capacity. Restoring is local only.
         stage = "save";
-        const upload = config.spotify_upload?.enabled;
-        episode.spotify = upload ? { uploading: true } : undefined;
-        state.addProcessed(episode);
+        const upload = !deleted && config.spotify_upload?.enabled;
+        episode.spotify = upload ? { uploading: true } : deleted?.spotify;
+        state.addProcessed(episode, deleted?.deletedAt);
         if (upload) {
             stage = "spotify";
             const result = await enqueueWork(() => uploadSavedEpisode(config, state, id, {

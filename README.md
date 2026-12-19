@@ -91,8 +91,11 @@ Newly processed episodes will then be uploaded with Spotify's `save-to-spotify` 
 
 **Imports** lists the 25 most recent runs with their results and any steps that need attention. The last successful import time advances on a completed run, including a check with no new articles. A failed or partial run leaves that time unchanged. Empty article bodies and blank translations stop before narration. If the translation provider reports a length limit, Instapod splits the affected segment up to three times before reporting a failure.
 
-- **Retry failed articles** fetches only the outstanding failed bookmarks from that run. It skips articles that have since succeeded. For a failed bookmark list request, use **Run Now**.
+- **Retry failed articles** fetches only the outstanding failed bookmarks from that run. It skips articles that have since succeeded or been deleted. For a failed bookmark list request, use **Run Now**.
 - **Episodes** handles Spotify failures and capacity approvals separately so you can reuse the saved MP3.
+- **Imports → Deleted episodes → Re-import** recreates a local episode from its Instapaper bookmark. It can incur processing charges and leaves Spotify unchanged. The bookmark must still be readable. Failed re-imports stay in the deleted list for another attempt.
+
+Deletion removes the MP3 and RSS entry after the five-second undo window. Instapod keeps the bookmark ID and metadata in `state.json` so automatic imports skip it. The history and deletion records begin with this version. Backups can contain private article links and titles.
 
 ## Upgrading an existing installation
 
@@ -289,8 +292,9 @@ The matching environment variables are `SPOTIFY_UPLOAD_EPISODE_LIMIT` and `SPOTI
 | `GET` | `/:token/feed` | RSS podcast feed when feed access protection is enabled |
 | `GET` | `/:token/audio/:filename` | Stream MP3 when feed access protection is enabled |
 | `POST` | `/api/trigger` | Manually trigger a pipeline run when setup is complete |
-| `GET` | `/api/imports` | Read recent runs and retry counts |
+| `GET` | `/api/imports` | Read recent runs, retry counts and deleted episodes |
 | `POST` | `/api/imports/:id/retry` | Retry the remaining failed articles in a saved run |
+| `POST` | `/api/deleted/:id/reimport` | Re-import a deleted local episode without uploading to Spotify |
 | `GET` | `/health` | Health check with episode count |
 | `GET` | `/api/onboarding/status` | Current setup readiness, blockers, and step status |
 | `POST` | `/api/onboarding/test/instapaper` | Test Instapaper credentials from the setup form |

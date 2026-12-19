@@ -147,6 +147,7 @@ describe("StateManager", () => {
                 "1": { ...saved, title: "Edited", spotify: { episodeId: "remote" } },
                 "3": { ...episode, bookmarkId: "3", title: "New title" },
             },
+            deletedBookmarks: [{ bookmarkId: "2", title: episode.title, source: episode.source, deletedAt: expect.any(String) }],
             lastRun: expect.any(String), version: 42,
         });
         expect(admin.getLastRun()).not.toBe(lastRun);

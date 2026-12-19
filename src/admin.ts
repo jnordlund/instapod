@@ -498,7 +498,9 @@ export function createAdminRouter(
       issues: run.issues.map(({ bookmarkId, title, stage }) => ({ bookmarkId, title, stage })),
       retryable: run.issues.filter(issue => isRetryable(issue, excluded)).length,
     }));
-    res.set("Cache-Control", "private, no-store").json({ runs });
+    const deleted = state.getDeletedBookmarks().map(({ bookmarkId, title, source, deletedAt }) =>
+      ({ bookmarkId, title, source, deletedAt }));
+    res.set("Cache-Control", "private, no-store").json({ runs, deleted });
   });
 
   router.post("/api/imports/:id/retry", (req, res) => {
@@ -509,6 +511,13 @@ export function createAdminRouter(
       return res.status(409).json({ error: "No failed articles remain to retry." });
     }
     startImport(res, { kind: "retry", runId: run.id });
+  });
+
+  router.post("/api/deleted/:id/reimport", (req, res) => {
+    if (!state.getDeletedBookmarks().some(ep => ep.bookmarkId === req.params.id)) {
+      return res.status(404).json({ error: "Deleted episode not found." });
+    }
+    startImport(res, { kind: "reimport", bookmarkId: req.params.id });
   });
 
   router.post("/api/trigger", (_req, res) => startImport(res, { kind: "manual" }));

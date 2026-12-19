@@ -1,7 +1,7 @@
 // The server supplies a snapshot of the last 25 runs. Article titles are untrusted text.
 let historyVersion = 0;
 const importKinds = {
-  manual: 'Manual', scheduled: 'Scheduled', startup: 'Startup', retry: 'Retry',
+  manual: 'Manual', scheduled: 'Scheduled', startup: 'Startup', retry: 'Retry', reimport: 'Re-import',
 };
 const importStages = {
   fetch: 'Could not fetch the article from Instapaper',
@@ -62,15 +62,28 @@ function renderRun(run) {
   return item;
 }
 
+function renderDeleted(ep) {
+  const row = historyElement('li', '', 'history-row');
+  const info = historyElement('div');
+  info.append(historyElement('strong', ep.title),
+    historyElement('p', [ep.source, formatLogTimestamp(ep.deletedAt)].filter(Boolean).join(' · '), 'history-stats'));
+  row.append(info, importAction('Re-import', '/api/deleted/' + encodeURIComponent(ep.bookmarkId) + '/reimport',
+    'Re-import “' + ep.title + '” from Instapaper? Translation and narration may incur charges. Spotify will stay unchanged.'));
+  return row;
+}
+
 async function loadImports() {
   const version = ++historyVersion;
   const notice = document.getElementById('importNotice');
   try {
     const response = await apiFetch('/api/imports');
     if (!response.ok) throw new Error('Could not load import history.');
-    const { runs } = await response.json();
+    const { runs, deleted } = await response.json();
     if (version !== historyVersion) return;
     notice.textContent = '';
+    document.getElementById('deletedPanel').hidden = deleted.length === 0;
+    document.getElementById('deletedCount').textContent = '(' + deleted.length + ')';
+    document.getElementById('deletedList').replaceChildren(...deleted.map(renderDeleted));
     document.getElementById('importHistory').replaceChildren(...(runs.length
       ? runs.map(renderRun) : [historyElement('li', 'Your next import will appear here.', 'history-stats')]));
     updateRunControls();

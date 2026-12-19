@@ -54,6 +54,31 @@ afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
 });
 
+it("remembers a deletion across restarts and restores only the requested local episode", async () => {
+    await runPipeline(config, state);
+    state.updateProcessedTitle("1", "Edited");
+    state.removeProcessed("1");
+    state = new StateManager(dir);
+    for (const kind of ["startup", "scheduled", "manual"] as const) {
+        expect((await runPipeline(config, state, { kind })).found).toBe(0);
+    }
+    expect(state.getProcessedBookmarks()).toEqual([]);
+    expect(synthesize).toHaveBeenCalledTimes(1);
+    expect(InstapaperClient.prototype.getBookmarkText).toHaveBeenCalledTimes(1);
+    vi.mocked(InstapaperClient.prototype.getBookmarks).mockResolvedValue([article(2)]);
+    vi.mocked(InstapaperClient.prototype.getBookmarkText).mockRejectedValueOnce(Error("offline"));
+    const request = { kind: "reimport", bookmarkId: "1" } as const;
+    await expect(runPipeline(config, state, request)).rejects.toThrow("Could not import");
+    expect(state.getDeletedBookmarks()).toHaveLength(1);
+    await runPipeline(config, state, request);
+    expect(state.getDeletedBookmarks()).toEqual([]);
+    expect(state.getProcessedBookmarks()).toMatchObject([{
+        bookmarkId: "1", title: "Edited", originalUrl: article(1).url, spotify: { episodeId: "remote" },
+    }]);
+    expect(synthesize).toHaveBeenCalledTimes(2);
+    expect(spotify.uploadEpisodeToSpotify).toHaveBeenCalledTimes(1);
+});
+
 it("persists local playback before the first Spotify request and retains a known remote ID after a write failure", async () => {
     vi.mocked(spotify.resolveSpotifyShowId).mockImplementationOnce(async () => {
         expect(new StateManager(dir).getProcessedBookmarks()[0].spotify).toEqual({ uploading: true });
@@ -130,7 +155,7 @@ it("never sends a blank translation to narration", async () => {
     expect(spotify.uploadEpisodeToSpotify).not.toHaveBeenCalled();
 });
 
-it("retries only outstanding failures in a mixed run, skipping unrelated and successful articles", async () => {
+it("retries only outstanding failures in a mixed run, skipping unrelated, successful and deleted articles", async () => {
     const list = vi.mocked(InstapaperClient.prototype.getBookmarks);
     const fetchText = vi.mocked(InstapaperClient.prototype.getBookmarkText);
     list.mockResolvedValueOnce([article(1), article(2), article(3), article(4)]);
@@ -143,12 +168,14 @@ it("retries only outstanding failures in a mixed run, skipping unrelated and suc
     expect(state.getLastRun()).toBe(before);
     list.mockResolvedValueOnce([article(2), article(3)]);
     await runPipeline(config, state);
+    state.removeProcessed("2");
     list.mockResolvedValue([article(1), article(2), article(3), article(4), article(5)]);
     fetchText.mockClear();
     const retry = await runPipeline(config, state, { kind: "retry", runId: run.id });
     expect(fetchText).toHaveBeenCalledExactlyOnceWith("1");
     expect(retry).toMatchObject({ kind: "retry", status: "completed", imported: 1 });
     expect(state.getLastRun()).toBe(retry.finishedAt);
+    expect(state.getDeletedBookmarks()).toHaveLength(1);
 });
 
 it("stores only the 25 most recent reports and recovers after a child exit", async () => {

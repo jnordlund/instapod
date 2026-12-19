@@ -144,6 +144,7 @@ export interface ProcessedBookmark {
     bookmarkId: string;
     title: string;
     source: string;
+    originalUrl?: string;
     filename: string;
     duration: number; // seconds
     pubDate: string;  // ISO 8601
@@ -162,9 +163,14 @@ export interface SpotifyUploadState {
     error?: string;
 }
 
+export type DeletedBookmark = Pick<ProcessedBookmark, "bookmarkId" | "title" | "source" | "originalUrl" | "spotify"> & {
+    deletedAt: string;
+};
+
 export type ImportRequest =
     | { kind: "startup" | "scheduled" | "manual" }
-    | { kind: "retry"; runId: string };
+    | { kind: "retry"; runId: string }
+    | { kind: "reimport"; bookmarkId: string };
 
 export type ImportStage = "fetch" | "parse" | "translate" | "narrate" | "save" | "spotify" | "approval";
 
@@ -190,6 +196,7 @@ export interface ImportRun {
 
 export interface AppState {
     processedBookmarks: Record<string, ProcessedBookmark>;
+    deletedBookmarks?: DeletedBookmark[];
     importHistory?: ImportRun[];
     lastRun: string | null; // ISO 8601
 }

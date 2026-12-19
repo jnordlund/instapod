@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { withStateLock } from "./state-lock.js";
-import type { AppState, ImportIssue, ImportRun, ProcessedBookmark, SpotifyUploadState } from "./types.js";
+import type { AppState, DeletedBookmark, ImportIssue, ImportRun, ProcessedBookmark, SpotifyUploadState } from "./types.js";
 
 const HISTORY_LIMIT = 25;
 
@@ -28,12 +28,13 @@ function isSpotifyState(value: unknown): boolean {
 function isBookmark(value: unknown): value is Record<string, unknown> {
     return isRecord(value) && typeof value.bookmarkId === "string"
         && typeof value.title === "string" && typeof value.source === "string"
+        && (value.originalUrl === undefined || typeof value.originalUrl === "string")
         && (value.spotify === undefined || isSpotifyState(value.spotify));
 }
 
 function isImportRun(run: unknown): boolean {
     return isRecord(run) && typeof run.id === "string"
-        && typeof run.kind === "string" && ["startup", "scheduled", "manual", "retry"].includes(run.kind)
+        && typeof run.kind === "string" && ["startup", "scheduled", "manual", "retry", "reimport"].includes(run.kind)
         && typeof run.status === "string" && ["completed", "partial", "failed"].includes(run.status)
         && typeof run.startedAt === "string" && typeof run.finishedAt === "string"
         && (run.problem === undefined || typeof run.problem === "string")
@@ -50,6 +51,9 @@ function isAppState(value: unknown): value is AppState {
         && (value.lastRun === null || typeof value.lastRun === "string")
         && (value.importHistory === undefined ||
             (Array.isArray(value.importHistory) && value.importHistory.every(isImportRun)))
+        && (value.deletedBookmarks === undefined ||
+            (Array.isArray(value.deletedBookmarks) && value.deletedBookmarks.every(ep =>
+                isBookmark(ep) && typeof ep.deletedAt === "string")))
         && Object.entries(value.processedBookmarks).every(([id, episode]) =>
             isBookmark(episode) && episode.bookmarkId === id
             && typeof episode.filename === "string" && Number.isFinite(episode.duration)
@@ -105,13 +109,20 @@ export class StateManager {
 
     getExcludedIds(): Set<string> {
         const state = this.load();
-        return new Set(Object.keys(state.processedBookmarks));
+        return new Set([...Object.keys(state.processedBookmarks), ...(state.deletedBookmarks ?? []).map(ep => ep.bookmarkId)]);
     }
 
-    addProcessed(bookmark: ProcessedBookmark): void {
+    addProcessed(bookmark: ProcessedBookmark, restoreDeletedAt?: string): void {
         this.mutate(state => {
+            const deleted = state.deletedBookmarks?.find(ep => ep.bookmarkId === bookmark.bookmarkId);
+            if (deleted?.deletedAt !== restoreDeletedAt) throw new Error("Deletion changed during import");
+            if (deleted) state.deletedBookmarks = state.deletedBookmarks!.filter(ep => ep !== deleted);
             state.processedBookmarks[bookmark.bookmarkId] = bookmark;
         });
+    }
+
+    getDeletedBookmarks(): DeletedBookmark[] {
+        return this.load().deletedBookmarks ?? [];
     }
 
     getImportHistory(): ImportRun[] {
@@ -177,6 +188,10 @@ export class StateManager {
         return this.mutate(state => {
             const episode = state.processedBookmarks[bookmarkId];
             if (!episode || episode.spotify?.uploading) return null;
+            const { title, source, originalUrl, spotify } = episode;
+            (state.deletedBookmarks ??= []).unshift({
+                bookmarkId, title, source, originalUrl, spotify, deletedAt: new Date().toISOString(),
+            });
             delete state.processedBookmarks[bookmarkId];
             return true;
         }) === true;

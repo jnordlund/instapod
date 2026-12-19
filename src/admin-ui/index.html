@@ -63,6 +63,11 @@
 
   <div class="tab-content" id="tab-imports">
     <div id="importNotice" class="form-help" role="status"></div>
+    <details class="card" id="deletedPanel" hidden>
+      <summary>Deleted episodes <span id="deletedCount"></span></summary>
+      <p class="form-help">Automatic imports skip these articles. Re-import creates local audio and an RSS entry from Instapaper. Existing Spotify copies stay unchanged.</p>
+      <ul id="deletedList"></ul>
+    </details>
     <section class="card" aria-labelledby="historyHeading">
       <h2 id="historyHeading">Import history</h2>
       <ol id="importHistory"></ol>
