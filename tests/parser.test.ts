@@ -45,11 +45,22 @@ describe("parseArticle", () => {
         expect(result.fullText).toBe(`${expected}\n\nBody`);
     });
 
-    it("handles empty HTML", () => {
-        const result = parseArticle("123", "Title", "source", "");
+    it.each([
+        ["empty HTML", ""],
+        ["whitespace", "  \t\n "],
+        ["blank paragraphs", "<p>&nbsp;<br>&#8203;&shy;</p>"],
+        ["non-article markup", "<!-- comment --><style>p { color: red }</style><script>1</script>"],
+        ["linked image", '<figure><a href="/page"><img src="photo.jpg" alt="Photo"></a></figure>'],
+        ["image with page metadata", '<head><title>Page title</title></head><img src="photo.jpg">'],
+        ["inline image", "<svg><title>Diagram</title><desc>Image metadata</desc></svg>"],
+        ["image gallery", '<ol><li><img src="a.jpg"></li><li><img src="b.jpg"></li></ol><hr>'],
+    ])("rejects %s even with a non-empty introduction", (_name, html) => {
+        expect(() => parseArticle("123", "Title", "source", html)).toThrow(/empty article body/i);
+    });
 
-        expect(result.body).toBe("");
-        expect(result.fullText).toContain("Title");
+    it("keeps the normal formatting of text alongside images", () => {
+        const html = '<ol><li><img src="photo.jpg">Text</li></ol>';
+        expect(parseArticle("123", "Title", "source", html).body).toBe("1. Text");
     });
 
     it("strips www. from source URLs", () => {

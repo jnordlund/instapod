@@ -20,16 +20,18 @@ const BASE_CONFIG: TranslationConfig = {
     text_prompt: DEFAULT_TEXT_PROMPT_TEMPLATE,
 };
 
-function mockSuccessfulFetch(responseText = "translated"): ReturnType<typeof vi.fn> {
-    const mock = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
-            choices: [{ message: { content: responseText } }],
-        }),
-    });
+function completion(content: unknown, finishReason?: unknown): Response {
+    return Response.json({ choices: [{ finish_reason: finishReason, message: { content } }] });
+}
 
-    vi.stubGlobal("fetch", mock as unknown as typeof fetch);
+function mockSuccessfulFetch(responseText = "translated"): ReturnType<typeof vi.fn> {
+    const mock = vi.fn().mockImplementation(async () => completion(responseText));
+    vi.stubGlobal("fetch", mock);
     return mock;
+}
+
+function requestedTexts(fetchMock: ReturnType<typeof vi.fn>): string[] {
+    return fetchMock.mock.calls.map(([, request]) => JSON.parse(request.body).messages[1].content);
 }
 
 function getSystemPrompt(fetchMock: ReturnType<typeof vi.fn>): string {
@@ -84,8 +86,7 @@ describe("translateText", () => {
         }));
 
         const result = await translateText(text, BASE_CONFIG);
-        const chunks = fetchMock.mock.calls.map(([, request]) =>
-            JSON.parse(request.body).messages[1].content as string);
+        const chunks = requestedTexts(fetchMock);
         expect(chunks.length).toBeGreaterThan(1);
         expect(chunks.join("")).toBe(text);
         for (const chunk of chunks) {
@@ -126,6 +127,91 @@ describe("translateText", () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(getSystemPrompt(fetchMock)).toBe(expectedDefault);
     });
+});
+
+describe.each([
+    ["body", translateText, "\n\n"],
+    ["title", translateTitle, " "],
+] as const)("%s translation responses", (_name, translate, separator) => {
+    it("accepts non-blank text with stop or no finish_reason", async () => {
+        const fetchMock = mockSuccessfulFetch("  legacy  ");
+        fetchMock.mockResolvedValueOnce(completion("  klart  ", "stop"));
+        expect(await translate("Original", BASE_CONFIG)).toBe("klart");
+        expect(await translate("Original", BASE_CONFIG)).toBe("legacy");
+    });
+
+    it.each([
+        ["blank content", () => completion(" \t\n", "stop")],
+        ["invisible content", () => completion("\u200B\u200D")],
+        ["missing content", () => completion(undefined)],
+        ["non-string content", () => completion(["text"])],
+        ["missing choice", () => Response.json({ choices: [] })],
+        ["malformed choices", () => Response.json({ choices: { 0: { message: { content: "text" } } } })],
+        ["invalid JSON", () => new Response("{")],
+        ["filtered output", () => completion("partial", "content_filter")],
+        ["tool calls", () => completion("partial", "tool_calls")],
+        ["unfinished output", () => completion("partial", null)],
+        ["unknown finish reason", () => completion("partial", "unknown")],
+    ] as const)("rejects %s without retrying", async (_case, response) => {
+        const fetchMock = mockSuccessfulFetch().mockResolvedValueOnce(response());
+        await expect(translate("Original", BASE_CONFIG)).rejects.toThrow(/translation/i);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("discards truncated output and translates smaller Unicode-safe segments in order", async () => {
+        const text = "abc😀def";
+        const fetchMock = mockSuccessfulFetch()
+            .mockResolvedValueOnce(completion("discard", "length"))
+            .mockResolvedValueOnce(completion("first", "stop"))
+            .mockResolvedValueOnce(completion("second"));
+
+        expect(await translate(text, BASE_CONFIG)).toBe(["first", "second"].join(separator));
+        const [original, ...parts] = requestedTexts(fetchMock);
+        expect(original).toBe(text);
+        expect(parts).toHaveLength(2);
+        expect(parts.join("")).toBe(text);
+        for (const part of parts) {
+            expect(part.length).toBeGreaterThan(0);
+            expect(part.length).toBeLessThan(text.length);
+            expect(part).not.toMatch(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/);
+        }
+        const prompts = fetchMock.mock.calls.map(([, request]) => JSON.parse(request.body).messages[0].content);
+        expect(prompts).toEqual([prompts[0], prompts[0], prompts[0]]);
+    });
+
+    it("bounds length retries and fails instead of returning partial text", async () => {
+        const fetchMock = mockSuccessfulFetch().mockImplementation(async () => completion("cut off", "length"));
+        await expect(translate("x".repeat(12_000), BASE_CONFIG)).rejects.toThrow(/length/i);
+        expect(fetchMock).toHaveBeenCalledTimes(4);
+    });
+
+    it("does not split a single code point", async () => {
+        const fetchMock = mockSuccessfulFetch().mockResolvedValueOnce(completion("cut off", "length"));
+        await expect(translate("😀", BASE_CONFIG)).rejects.toThrow(/length/i);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+});
+
+it("keeps earlier body chunks and retries only the truncated segment in source order", async () => {
+    const first = "a".repeat(12_000);
+    const last = "one two three four";
+    const fetchMock = mockSuccessfulFetch()
+        .mockResolvedValueOnce(completion("A"))
+        .mockResolvedValueOnce(completion("", "length"))
+        .mockResolvedValueOnce(completion("cut", "length"))
+        .mockResolvedValueOnce(completion("B"))
+        .mockResolvedValueOnce(completion("C"))
+        .mockResolvedValueOnce(completion("D"));
+    expect(await translateText(first + last, BASE_CONFIG)).toBe("A\n\nB\n\nC\n\nD");
+    expect(requestedTexts(fetchMock)).toEqual([first, last, "one two ", "one ", "two ", "three four"]);
+});
+
+it("stops a split translation if a child response is invalid", async () => {
+    const fetchMock = mockSuccessfulFetch()
+        .mockResolvedValueOnce(completion("cut", "length"))
+        .mockResolvedValueOnce(completion("   "));
+    await expect(translateText("first second", BASE_CONFIG)).rejects.toThrow(/translation/i);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
 describe("translateTitle", () => {

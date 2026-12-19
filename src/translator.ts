@@ -26,6 +26,14 @@ const LANG_NAME_TO_CODE: Record<string, string> = {
 };
 
 const MAX_CHARS_PER_CHUNK = 12_000; // ~4 000 tokens
+const MAX_SPLIT_DEPTH = 3; // At most 15 segments per original chunk, including truncated attempts.
+
+interface ChatCompletion {
+    choices?: Array<{
+        finish_reason?: unknown;
+        message?: { content?: unknown };
+    }>;
+}
 
 /**
  * Detect language using franc-min. Returns ISO‑639‑3 code.
@@ -55,7 +63,7 @@ export async function translateText(
     const translated: string[] = [];
 
     for (const chunk of chunks) {
-        const result = await callChatCompletions(chunk, config);
+        const result = await translateSegment(chunk, config, false);
         translated.push(result);
     }
 
@@ -63,7 +71,7 @@ export async function translateText(
 }
 
 /**
- * Translate a title string (short text, single API call).
+ * Translate a title, keeping the title prompt even when a length limit forces a split.
  */
 export async function translateTitle(
     title: string,
@@ -77,7 +85,7 @@ export async function translateTitle(
             return title;
         }
     }
-    return callChatCompletions(title, config, true);
+    return translateSegment(title, config, true);
 }
 
 export async function testTranslationConfig(
@@ -117,11 +125,41 @@ export async function testTranslationConfig(
     return content;
 }
 
+async function translateSegment(
+    text: string,
+    config: TranslationConfig,
+    isTitle: boolean,
+    depth = 0
+): Promise<string> {
+    const data = await callChatCompletions(text, config, isTitle);
+    const choice = Array.isArray(data?.choices) ? data.choices[0] : undefined;
+    if (!choice) throw new Error("Translation API returned no choice");
+    if (choice.finish_reason === "length") {
+        if (depth >= MAX_SPLIT_DEPTH || text.length <= 2) {
+            throw new Error("Translation API reached its length limit and could not complete the translation");
+        }
+        // Use the shared splitter's first safe boundary and keep the remainder as one segment.
+        const [left] = splitText(text, Math.ceil(text.length / 2));
+        const right = text.slice(left.length);
+        const first = await translateSegment(left, config, isTitle, depth + 1);
+        const second = await translateSegment(right, config, isTitle, depth + 1);
+        return [first, second].join(isTitle ? " " : "\n\n");
+    }
+    if (choice.finish_reason !== undefined && choice.finish_reason !== "stop") {
+        throw new Error("Translation API returned an incomplete translation");
+    }
+    const content = choice.message?.content;
+    if (typeof content !== "string" || !/[^\s\p{Cf}\p{Cc}]/u.test(content)) {
+        throw new Error("Translation API returned empty or invalid message content");
+    }
+    return content.trim();
+}
+
 async function callChatCompletions(
     text: string,
     config: TranslationConfig,
-    isTitle = false
-): Promise<string> {
+    isTitle: boolean
+): Promise<ChatCompletion | null> {
     const systemPrompt = resolveTranslationPrompt(
         isTitle ? config.title_prompt : config.text_prompt,
         config.target_language,
@@ -159,12 +197,9 @@ async function callChatCompletions(
                 );
             }
 
-            const data = (await response.json()) as {
-                choices: Array<{ message: { content: string } }>;
-            };
-
-            return data.choices[0].message.content.trim();
+            return await response.json();
         } catch (err) {
+            if (err instanceof SyntaxError) throw new Error("Translation API returned invalid JSON");
             lastError = err as Error;
             const cause = (err as any)?.cause;
             console.error(`[translator] Attempt ${attempt + 1} failed: ${(err as Error).message}${cause ? ` (cause: ${cause.code ?? cause.message})` : ""}`);
