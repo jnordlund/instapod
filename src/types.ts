@@ -145,6 +145,7 @@ export interface ProcessedBookmark {
     title: string;
     source: string;
     originalUrl?: string;
+    voice?: string;
     filename: string;
     duration: number; // seconds
     pubDate: string;  // ISO 8601

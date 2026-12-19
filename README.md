@@ -89,6 +89,10 @@ Newly processed episodes will then be uploaded with Spotify's `save-to-spotify` 
 
 ## Library and imports
 
+In **Episodes**, search by title or source, filter by Spotify status, and sort by publication date or duration. Select a linked source to open the original article. Instapod saves HTTP and HTTPS links for new episodes. Older episodes without a saved URL still show the source name.
+
+Use **Change narration voice** to rebuild a single episode using the current TTS provider and a different voice. This fetches the article from Instapaper again and may incur translation and narration charges. The saved title, publication date, default voice and Spotify copy stay unchanged. Instapod switches to the new MP3 only after generation succeeds. The previous audio remains playable if a step fails.
+
 **Imports** lists the 25 most recent runs with their results and any steps that need attention. The last successful import time advances on a completed run, including a check with no new articles. A failed or partial run leaves that time unchanged. Empty article bodies and blank translations stop before narration. If the translation provider reports a length limit, Instapod splits the affected segment up to three times before reporting a failure.
 
 - **Retry failed articles** fetches only the outstanding failed bookmarks from that run. It skips articles that have since succeeded or been deleted. For a failed bookmark list request, use **Run Now**.
@@ -295,6 +299,8 @@ The matching environment variables are `SPOTIFY_UPLOAD_EPISODE_LIMIT` and `SPOTI
 | `GET` | `/api/imports` | Read recent runs, retry counts and deleted episodes |
 | `POST` | `/api/imports/:id/retry` | Retry the remaining failed articles in a saved run |
 | `POST` | `/api/deleted/:id/reimport` | Re-import a deleted local episode without uploading to Spotify |
+| `GET` | `/api/episodes` | Read the library, including Spotify and narration jobs |
+| `POST` | `/api/episodes/:id/regenerate` | Queue replacement audio using a JSON body such as `{"voice":"sv-SE-MattiasNeural"}` |
 | `GET` | `/health` | Health check with episode count |
 | `GET` | `/api/onboarding/status` | Current setup readiness, blockers, and step status |
 | `POST` | `/api/onboarding/test/instapaper` | Test Instapaper credentials from the setup form |
@@ -314,6 +320,7 @@ index.ts          → Express server + scheduler
 scheduler.ts      → Spawns pipeline as child process (cron)
 pipeline-runner.ts → Standalone pipeline script
 worker.ts         → Fetch → parse → translate → TTS → save episode → optional Spotify upload → record run
+regeneration.ts   → Replace one episode's audio with a new narration
 onboarding.ts     → Setup readiness and runnable-config checks
 spotify.ts        → save-to-spotify install/auth/upload wrapper
 tts.ts            → Spawns TTS in child process

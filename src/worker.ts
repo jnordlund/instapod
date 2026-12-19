@@ -140,6 +140,7 @@ async function processBookmark(
         const duration = await synthesize(textForTTS, outputPath, config.tts);
         const episode: ProcessedBookmark = {
             bookmarkId: id, title: translatedTitle, source: parsed.source, originalUrl,
+            voice: config.tts.provider === "openai" ? config.tts.openai?.voice : config.tts.voice,
             filename, duration, pubDate: new Date().toISOString(),
         };
 

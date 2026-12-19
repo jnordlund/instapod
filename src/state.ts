@@ -29,6 +29,7 @@ function isBookmark(value: unknown): value is Record<string, unknown> {
     return isRecord(value) && typeof value.bookmarkId === "string"
         && typeof value.title === "string" && typeof value.source === "string"
         && (value.originalUrl === undefined || typeof value.originalUrl === "string")
+        && (value.voice === undefined || typeof value.voice === "string")
         && (value.spotify === undefined || isSpotifyState(value.spotify));
 }
 
@@ -119,6 +120,15 @@ export class StateManager {
             if (deleted) state.deletedBookmarks = state.deletedBookmarks!.filter(ep => ep !== deleted);
             state.processedBookmarks[bookmark.bookmarkId] = bookmark;
         });
+    }
+
+    replaceAudio(id: string, previousFilename: string, audio: Pick<ProcessedBookmark, "filename" | "duration" | "voice">): boolean {
+        return this.mutate(state => {
+            const episode = state.processedBookmarks[id];
+            if (!episode || episode.filename !== previousFilename) return null;
+            Object.assign(episode, audio);
+            return true;
+        }) === true;
     }
 
     getDeletedBookmarks(): DeletedBookmark[] {

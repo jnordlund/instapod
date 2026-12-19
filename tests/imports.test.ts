@@ -1,6 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { once } from "node:events";
+import { secureAdminCredentials } from "../src/admin-credentials.js";
+import { createServer } from "../src/server.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { InstapaperClient } from "../src/instapaper.js";
@@ -189,4 +192,84 @@ it("stores only the 25 most recent reports and recovers after a child exit", asy
     }, state);
     await runner.start();
     expect(state.getProcessedBookmarks()[0].spotify?.error).toMatch(/interrupted/);
+});
+
+it.each(["javascript:alert(1)", "https://user:secret@example.test/p", "data:text/html,hi"])(
+    "does not save unsafe article URLs (%s)", async url => {
+        vi.mocked(InstapaperClient.prototype.getBookmarks).mockResolvedValue([{ ...article(1), url }]);
+        await runPipeline(config, state);
+        expect(state.getProcessedBookmarks()[0].originalUrl).toBeUndefined();
+    });
+
+it("protects the history, limits targeted actions to stored IDs and serializes narration with other actions", async () => {
+    vi.unstubAllGlobals();
+    config.admin = secureAdminCredentials({ password: "admin-only-test" });
+    Object.assign(config.instapaper, { username: "test", password: "test", consumer_key: "test", consumer_secret: "test" });
+    config.server.base_url = "https://example.test";
+    config.translation.api_key = "test";
+    const episode = { title: "Test", duration: 10, pubDate: new Date().toISOString(), source: "example.com" };
+    state.addProcessed({ ...episode, bookmarkId: "1", filename: "1.mp3" });
+    state.addProcessed({ ...episode, bookmarkId: "2", filename: "2.mp3" });
+    state.removeProcessed("2");
+    const now = new Date().toISOString();
+    state.recordImport({
+        id: "run", kind: "scheduled", startedAt: now, finishedAt: now,
+        status: "partial", found: 4, imported: 1, failed: 3,
+        issues: [
+            ...["1", "2", "3"].map(bookmarkId => ({ bookmarkId, title: "Old failure", stage: "translate" as const })),
+            { bookmarkId: "4", title: "Already saved", stage: "spotify" },
+        ],
+    });
+    const run = vi.fn(async () => {});
+    const server = createServer(config, state, new ImportRunner(run)).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (typeof address !== "object" || !address) throw Error("No port");
+    const base = "http://127.0.0.1:" + address.port;
+    let cookie = "";
+    const request = (path: string, method = "POST", data = {}) => fetch(base + path, {
+        method, headers: { cookie, "content-type": "application/json" },
+        body: method === "GET" ? undefined : JSON.stringify(data),
+    });
+    let unblock!: () => void;
+    const gate = new Promise<void>(resolve => { unblock = resolve; });
+    try {
+        expect((await request("/api/imports", "GET")).status).toBe(401);
+        for (const endpoint of ["/api/imports/run/retry", "/api/deleted/2/reimport", "/api/episodes/1/regenerate"]) {
+            expect((await request(endpoint)).status).toBe(401);
+        }
+        const login = await request("/api/admin/login", "POST", { password: "admin-only-test" });
+        cookie = login.headers.get("set-cookie")!.split(";")[0];
+        const history = await request("/api/imports", "GET");
+        expect(history.headers.get("cache-control")).toContain("no-store");
+        expect(await history.json()).toMatchObject({ runs: [{ retryable: 1 }], deleted: [{ bookmarkId: "2" }] });
+        expect((await request("/api/imports/unknown/retry")).status).toBe(404);
+        expect((await request("/api/deleted/1/reimport")).status).toBe(404);
+        expect((await request("/api/imports/run/retry", "POST", { ids: ["unrelated"] })).status).toBe(202);
+        await enqueueWork(async () => {});
+        expect((await request("/api/deleted/2/reimport")).status).toBe(202);
+        await enqueueWork(async () => {});
+        expect(run.mock.calls).toEqual([[{ kind: "retry", runId: "run" }], [{ kind: "reimport", bookmarkId: "2" }]]);
+        state.addProcessed({ ...episode, bookmarkId: "3", filename: "3.mp3" });
+        expect((await request("/api/imports/run/retry")).status).toBe(409);
+        const path = "/api/episodes/1";
+        expect((await request(path + "/regenerate", "POST", { voice: "" })).status).toBe(400);
+        void enqueueWork(() => gate);
+        vi.mocked(InstapaperClient.prototype.getBookmarkText).mockRejectedValueOnce(Error("offline"));
+        const voice = { voice: "sv-SE-MattiasNeural" };
+        expect((await request(path + "/regenerate", "POST", voice)).status).toBe(202);
+        expect((await request(path + "/regenerate", "POST", voice)).status).toBe(409);
+        expect((await request(path + "/spotify/retry")).status).toBe(409);
+        expect((await request(path, "DELETE")).status).toBe(409);
+        expect((await request(path, "PUT", { title: "Changed" })).status).toBe(409);
+        unblock();
+        await enqueueWork(async () => {});
+        const library = await (await request("/api/episodes", "GET")).json();
+        expect(library).toContainEqual(expect.objectContaining({ bookmarkId: "1", filename: "1.mp3",
+            regeneration: expect.objectContaining({ status: "failed" }) }));
+    } finally {
+        unblock();
+        await enqueueWork(async () => {});
+        await new Promise<void>(resolve => server.close(() => resolve()));
+    }
 });

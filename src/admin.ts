@@ -7,6 +7,7 @@ import type { AppConfig, ImportRequest } from "./types.js";
 import { isAudioFilename, sendAudio } from "./audio.js";
 import type { ImportRunner } from "./scheduler.js";
 import { StateManager, isRetryable } from "./state.js";
+import { RegenerationError, RegenerationManager } from "./regeneration.js";
 import { SpotifyRetryError, SpotifyRetryManager, spotifyRetryIssue } from "./spotify-retry.js";
 import { getSpotifyCapacity } from "./spotify-capacity.js";
 import {
@@ -54,6 +55,7 @@ export function createAdminRouter(
   const router = Router();
   const audioDir = resolve(getConfig().data_dir, "audio");
   const spotifyRetries = new SpotifyRetryManager(getConfig, state);
+  const regeneration = new RegenerationManager(getConfig, state);
 
   router.use("/admin", (req, res, next) => {
     const ip = req.ip || req.socket.remoteAddress || "unknown";
@@ -290,6 +292,7 @@ export function createAdminRouter(
     res.set("Cache-Control", "no-store");
     res.json(episodes.map(episode => ({
       ...episode,
+      regeneration: regeneration.getJob(episode.bookmarkId),
       spotifyRetry: spotifyRetries.getJob(episode.bookmarkId) ??
         (episode.spotify?.uploading ? { status: "running", mode: "upload" } : undefined),
       spotifyRetryIssue: episode.spotify?.error || episode.spotify?.awaitingApproval ? spotifyRetryIssue(getConfig()) : undefined,
@@ -306,7 +309,21 @@ export function createAdminRouter(
     sendAudio(res, next, audioDir, episode.filename);
   });
 
+  router.post("/api/episodes/:id/regenerate", (req, res) => {
+    const id = req.params.id;
+    if (spotifyRetries.getJob(id) || state.getProcessedBookmarks().find(ep => ep.bookmarkId === id)?.spotify?.uploading) {
+      return res.status(409).json({ error: "Wait for the Spotify upload to finish." });
+    }
+    try {
+      res.status(202).json(regeneration.request(id, req.body?.voice));
+    } catch (error) {
+      if (error instanceof RegenerationError) return res.status(error.statusCode).json({ error: error.message });
+      res.status(500).json({ error: "Could not start narration." });
+    }
+  });
+
   router.post("/api/episodes/:id/spotify/retry", (req, res) => {
+    if (regeneration.isBusy(req.params.id)) return res.status(409).json({ error: "Wait for narration to finish." });
     try {
       const job = spotifyRetries.request(req.params.id, req.body?.confirmDuplicateRisk === true, req.body?.approval);
       res.status(202).json(job);
@@ -322,6 +339,7 @@ export function createAdminRouter(
   // ── API: Update episode title ──
   router.put("/api/episodes/:id", (req, res) => {
     const bookmarkId = req.params.id;
+    if (regeneration.isBusy(bookmarkId)) return res.status(409).json({ error: "Wait for narration to finish." });
     const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
 
     if (!title) {
@@ -339,6 +357,7 @@ export function createAdminRouter(
   // ── API: Delete episode ──
   router.delete("/api/episodes/:id", (req, res) => {
     const bookmarkId = req.params.id;
+    if (regeneration.isBusy(bookmarkId)) return res.status(409).json({ error: "Wait for narration to finish." });
     if (spotifyRetries.getJob(bookmarkId)) {
       return res.status(409).json({ error: "Wait for the Spotify retry to finish before deleting this episode." });
     }
@@ -354,6 +373,7 @@ export function createAdminRouter(
     if (!state.removeProcessed(bookmarkId)) {
       return res.status(404).json({ error: "Episode not found" });
     }
+    regeneration.forget(bookmarkId);
 
     const audioPath = join(audioDir, episode.filename);
     if (existsSync(audioPath)) {

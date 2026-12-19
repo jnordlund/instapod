@@ -187,15 +187,48 @@
   <!-- Episodes tab -->
   <div class="tab-content active" id="tab-episodes">
     <div class="card playlist">
+      <div class="library-tools" role="search" aria-label="Episodes">
+        <div class="form-group">
+          <label for="episodeSearch">Search episodes</label>
+          <input type="search" id="episodeSearch" placeholder="Title or source" aria-controls="episodeList">
+        </div>
+        <div class="form-group">
+          <label for="episodeSpotifyFilter">Spotify status</label>
+          <select id="episodeSpotifyFilter" aria-controls="episodeList">
+            <option value="">All</option>
+            <option value="uploaded">Uploaded</option>
+            <option value="active">In progress</option>
+            <option value="review">Needs review</option>
+            <option value="failed">Failed</option>
+            <option value="unverified">Unverified</option>
+            <option value="removed">Removed</option>
+            <option value="none">No status</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="episodeSort">Sort by</label>
+          <select id="episodeSort" aria-controls="episodeList">
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="longest">Longest first</option>
+            <option value="shortest">Shortest first</option>
+          </select>
+        </div>
+      </div>
       <div class="episode-grid playlist-heading">
-        <h2 id="episodesHeading">Episodes</h2>
+        <h2 id="episodesHeading">Episodes <span id="episodeMatches" role="status"></span></h2>
         <span id="spotifyColumn" hidden>Spotify</span>
+      </div>
+      <div class="empty-state" id="episodeNoMatches" hidden>
+        No matching episodes.
+        <button class="btn btn-ghost btn-sm" onclick="clearEpisodeFilters()">Clear filters</button>
       </div>
       <ul class="episode-list" id="episodeList" aria-labelledby="episodesHeading">
         <li class="empty-state">Loading...</li>
       </ul>
       <audio id="episodeAudio" preload="none"></audio>
       <div id="episodePlayer" class="episode-playback" hidden>
+        <button id="filteredPlayback" onclick="playEpisode(this)" hidden><span></span><bdi></bdi></button>
         <span id="episodeElapsed">0:00</span>
         <input type="range" id="episodeSeek" min="0" value="0" aria-label="Playback position">
         <span id="episodeDuration"></span>
@@ -615,6 +648,25 @@
   </div>
 </div>
 
+<dialog id="regenerateDialog" aria-labelledby="regenerateHeading" aria-describedby="regenerateTitle regenerateNotice">
+  <h2 id="regenerateHeading">Change narration voice</h2>
+  <p id="regenerateTitle"></p>
+  <form onsubmit="regenerateEpisode(event)">
+    <div class="form-group">
+      <label for="regenerateVoice">New voice <span id="regenerateProvider"></span></label>
+      <input id="regenerateVoice" type="text" list="episodeVoiceSuggestions" required autofocus maxlength="128"
+        autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="regenerateCurrent regenerateNotice">
+      <datalist id="episodeVoiceSuggestions"></datalist>
+      <div class="form-help" id="regenerateCurrent"></div>
+    </div>
+    <p id="regenerateNotice">Regenerating replaces this episode’s local audio. Translation and speech services may charge for this request. Any copy on Spotify stays unchanged.</p>
+    <div class="field-error" id="regenerateError" role="alert"></div>
+    <div class="regenerate-actions">
+      <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">Cancel</button>
+      <button type="submit" class="btn btn-primary" id="regenerateSubmit">Regenerate audio</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="spotifyReview" aria-labelledby="spotifyReviewHeading" aria-describedby="spotifyReviewText">
   <h2 id="spotifyReviewHeading">Delete an episode from Spotify?</h2>
   <p id="spotifyReviewText"></p>

@@ -70,6 +70,7 @@ const episodeIcons = {
   play: 'M6 4.8 Q6 3.2 7.5 4 L20 11 Q21.5 12 20 13 L7.5 20 Q6 20.8 6 19.2Z',
   pause: 'M6 5h4v14H6z M14 5h4v14h-4z',
   edit: 'M12 20h9 M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z',
+  voice: 'M3 10v4 M7.5 6v12 M12 2v20 M16.5 7v10 M21 10v4',
   trash: 'M3 6h18 M9 6V3h6v3 M5 6l1 14q0 1 1 1h10q1 0 1-1l1-14 M10 10v7 M14 10v7',
   check: 'M5 12l4 4 10-10',
   chevron: 'M6 9l6 6 6-6',
@@ -86,20 +87,20 @@ function episodeIcon(name) {
 }
 
 function spotifyEpisodeStatus(spotify, job) {
-  if (job?.status === 'queued') return { label: 'Queued', title: 'Spotify retry queued', icon: 'clock' };
+  if (job?.status === 'queued') return { filter: 'active', label: 'Queued', title: 'Spotify retry queued', icon: 'clock' };
   if (job?.status === 'running') return job.mode === 'status'
-    ? { label: 'Checking', title: 'Checking Spotify status', icon: 'retry' }
-    : { label: 'Uploading', title: 'Uploading to Spotify', icon: 'upload' };
+    ? { filter: 'active', label: 'Checking', title: 'Checking Spotify status', icon: 'retry' }
+    : { filter: 'active', label: 'Uploading', title: 'Uploading to Spotify', icon: 'upload' };
   if (!spotify) return null;
-  if (spotify.removedAt) return { label: 'Removed', title: 'Removed from Spotify', icon: 'removed' };
+  if (spotify.removedAt) return { filter: 'removed', label: 'Removed', title: 'Removed from Spotify', icon: 'removed' };
   if (spotify.awaitingApproval) return {
-    label: 'Review', title: 'Spotify full · Awaiting approval', icon: 'clock', action: 'Review upload',
+    filter: 'review', label: 'Review', title: 'Spotify full · Awaiting approval', icon: 'clock', action: 'Review upload',
   };
   if (spotify.error) return spotify.episodeUri || spotify.episodeId
-    ? { label: 'Unverified', title: 'Spotify status check failed', icon: 'alert', action: 'Retry status check' }
-    : { label: 'Failed', title: 'Spotify upload failed', icon: 'alert', action: 'Retry upload' };
+    ? { filter: 'unverified', label: 'Unverified', title: 'Spotify status check failed', icon: 'alert', action: 'Retry status check' }
+    : { filter: 'failed', label: 'Failed', title: 'Spotify upload failed', icon: 'alert', action: 'Retry upload' };
   if (spotify.uploadedAt || spotify.episodeUri || spotify.episodeId) {
-    return { label: 'Uploaded', title: 'Spotify uploaded', icon: 'check' };
+    return { filter: 'uploaded', label: 'Uploaded', title: 'Spotify uploaded', icon: 'check' };
   }
   return null;
 }
@@ -243,7 +244,100 @@ const episodePlayer = document.getElementById('episodePlayer');
 const episodeAudio = document.getElementById('episodeAudio');
 const episodeAudioError = document.getElementById('episodeAudioError');
 const episodeSeek = document.getElementById('episodeSeek');
+const filteredPlayback = document.getElementById('filteredPlayback');
+const episodeSearch = document.getElementById('episodeSearch');
+const episodeSpotifyFilter = document.getElementById('episodeSpotifyFilter');
+const episodeSort = document.getElementById('episodeSort');
 const pendingDeletes = new Map();
+const pendingEpisodeActions = new Set();
+
+function matchesEpisode(ep, query, filter) {
+  if (query && ![ep.title, ep.source].some(text => text?.toLowerCase().includes(query))) return false;
+  if (!filter) return true;
+  return filter === (spotifyEpisodeStatus(ep.spotify, ep.spotifyRetry)?.filter ?? 'none');
+}
+
+function sortedEpisodes(episodes, order) {
+  const duration = order === 'shortest' || order === 'longest';
+  const direction = order === 'oldest' || order === 'shortest' ? 1 : -1;
+  return [...episodes].sort((a, b) => direction * (duration
+    ? a.duration - b.duration
+    : Date.parse(a.pubDate) - Date.parse(b.pubDate)));
+}
+
+function applyEpisodeFilters() {
+  const query = episodeSearch.value.trim().toLowerCase();
+  const filter = episodeSpotifyFilter.value;
+  let matches = 0;
+  for (const ep of episodesById.values()) {
+    const row = document.getElementById('episode-' + encodeURIComponent(ep.bookmarkId));
+    if (!row) continue; // An Undo row stays available even if the filters change.
+    row.hidden = !matchesEpisode(ep, query, filter);
+    if (!row.hidden) matches++;
+  }
+  document.getElementById('episodeMatches').textContent = query || filter ? matches + ' of ' + episodesById.size : '';
+  document.getElementById('episodeNoMatches').hidden = !episodesById.size || matches > 0 || pendingDeletes.size > 0 || (!query && !filter);
+  attachEpisodePlayer();
+}
+
+function clearEpisodeFilters() {
+  episodeSearch.value = '';
+  episodeSpotifyFilter.value = '';
+  applyEpisodeFilters();
+  episodeSearch.focus();
+}
+
+episodeSearch.addEventListener('input', applyEpisodeFilters);
+episodeSpotifyFilter.addEventListener('change', applyEpisodeFilters);
+episodeSort.addEventListener('change', renderEpisodeList);
+
+function episodeSource(ep) {
+  let source = escapeHtml(ep.source || '');
+  if (ep.originalUrl) {
+    try {
+      const url = new URL(ep.originalUrl);
+      if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) {
+        source = `<a href="${escapeHtml(url.href)}" target="_blank" rel="noopener noreferrer"
+          title="Open original article">${source || 'Original article'}<span aria-hidden="true"> ↗</span></a>`;
+      }
+    } catch { /* Keep the plain source for malformed links. */ }
+  }
+  return source ? `<span class="episode-source">${source}</span>` : '';
+}
+
+function episodeJobActive(ep) {
+  return Boolean(ep.spotifyRetry) || ['queued', 'running'].includes(ep.regeneration?.status);
+}
+
+function episodeBusy(ep) {
+  const id = encodeURIComponent(ep.bookmarkId);
+  return pendingDeletes.has(id) || pendingEpisodeActions.has(id) || episodeJobActive(ep);
+}
+
+// Keep actions locked between submission and the next server snapshot, including during a poll.
+function setEpisodePending(id, pending) {
+  if (pending) pendingEpisodeActions.add(id);
+  else pendingEpisodeActions.delete(id);
+  const ep = episodesById.get(decodeURIComponent(id));
+  const row = document.getElementById('episode-' + id);
+  if (!row || !ep) return;
+  const busy = episodeBusy(ep);
+  for (const button of row.querySelectorAll('.episode-voice, .episode-edit-btn, .episode-delete, .episode-save, .episode-confirm')) {
+    button.disabled = busy;
+  }
+  const retry = row.querySelector('.episode-retry');
+  if (retry) retry.disabled = busy || Boolean(ep.spotifyRetryIssue);
+}
+
+function regenerationStatus(job) {
+  if (!job) return '';
+  const voice = escapeHtml(job.voice);
+  if (job.status === 'failed') {
+    return `<div role="status" class="field-error">Could not regenerate with ${voice}. ${escapeHtml(job.error || '')}</div>`;
+  }
+  if (job.status === 'completed') return `<div role="status" class="episode-progress">Audio updated · ${voice}</div>`;
+  return `<div role="status" class="episode-progress">${job.status === 'queued' ? 'Regeneration queued' : 'Regenerating audio…'} · ${voice}</div>`;
+}
 
 function renderSpotifyStatus(ep, id, status) {
   if (!status) return '';
@@ -267,6 +361,7 @@ function renderEpisode(ep) {
     </li>`;
   }
   const status = spotifyEpisodeStatus(ep.spotify, ep.spotifyRetry);
+  const disabled = episodeBusy(ep) ? 'disabled' : '';
   return `<li class="episode-item" id="episode-${id}">
     <div class="episode-grid">
       <button class="episode-play" data-episode-id="${id}" aria-label="Play episode" title="Play episode"
@@ -275,16 +370,19 @@ function renderEpisode(ep) {
         <div class="episode-title" id="title-${id}">${escapeHtml(ep.title)}</div>
         <div class="episode-meta">
           <span>${formatDuration(ep.duration)}</span>
-          ${ep.source ? '<span class="episode-source">' + escapeHtml(ep.source) + '</span>' : ''}
+          ${episodeSource(ep)}
           ${episodeDate(ep.pubDate)}
         </div>
+        ${regenerationStatus(ep.regeneration)}
       </div>
       ${renderSpotifyStatus(ep, id, status)}
+      <button class="episode-voice" aria-label="Change narration voice" title="Change narration voice" aria-describedby="title-${id}"
+        aria-haspopup="dialog" data-episode-id="${id}" onclick="openRegeneration(this)" ${disabled}>${episodeIcon('voice')}</button>
       <button class="episode-edit-btn" aria-label="Edit episode title" title="Edit title" aria-describedby="title-${id}"
-        aria-expanded="false" aria-controls="edit-${id}" onclick="toggleEpisodePanel(this)">${episodeIcon('edit')}</button>
+        aria-expanded="false" aria-controls="edit-${id}" onclick="toggleEpisodePanel(this)" ${disabled}>${episodeIcon('edit')}</button>
       <button class="episode-delete" aria-label="Delete episode" title="Delete episode" aria-describedby="title-${id}"
         aria-expanded="false" aria-controls="delete-${id}" onclick="toggleEpisodePanel(this)"
-        ${ep.spotifyRetry ? 'disabled' : ''}>${episodeIcon('trash')}</button>
+        ${disabled}>${episodeIcon('trash')}</button>
     </div>
     ${status?.action ? `<div class="episode-panel" id="spotify-${id}" hidden>
       <div>
@@ -292,19 +390,19 @@ function renderEpisode(ep) {
         ${ep.spotify.error ? '<pre>' + escapeHtml(ep.spotify.error) + '</pre>' : ''}
         ${ep.spotifyRetryIssue ? '<div class="spotify-retry-issue">' + escapeHtml(ep.spotifyRetryIssue) + '</div>' : ''}
       </div>
-      <button data-episode-id="${id}" onclick="retrySpotifyEpisode(this)" ${ep.spotifyRetryIssue ? 'disabled' : ''}>
+      <button class="episode-retry" data-episode-id="${id}" onclick="retrySpotifyEpisode(this)" ${ep.spotifyRetryIssue ? 'disabled' : disabled}>
         ${episodeIcon(ep.spotify.awaitingApproval ? 'upload' : 'retry')}${status.action}
       </button>
     </div>` : ''}
     <form class="episode-panel episode-edit-panel" id="edit-${id}" data-episode-id="${id}" hidden onsubmit="return saveEpisodeTitle(event, this)">
       <input type="text" class="episode-title-input" aria-label="Episode title" required>
       <button type="button" onclick="closeEpisodePanel()">Cancel</button>
-      <button type="submit" class="episode-save">Save</button>
+      <button type="submit" class="episode-save" ${disabled}>Save</button>
     </form>
     <div class="episode-panel" id="delete-${id}" hidden>
       <div><strong>Delete from Instapod?</strong>This removes the audio file and RSS entry and prevents automatic reimport. Any copy on Spotify stays unchanged.</div>
       <button onclick="closeEpisodePanel()">Cancel</button>
-      <button class="episode-confirm" data-episode-id="${id}" onclick="scheduleEpisodeDelete(this.dataset.episodeId)">Delete episode</button>
+      <button class="episode-confirm" data-episode-id="${id}" onclick="scheduleEpisodeDelete(this.dataset.episodeId)" ${disabled}>Delete episode</button>
     </div>
   </li>`;
 }
@@ -339,6 +437,8 @@ function toggleEpisodePanel(button) {
 async function saveEpisodeTitle(event, form) {
   event.preventDefault();
   const id = form.dataset.episodeId || '';
+  const ep = episodesById.get(decodeURIComponent(id));
+  if (!ep || episodeBusy(ep)) return false;
   const input = form.querySelector('.episode-title-input');
   const saveBtn = form.querySelector('.episode-save');
   const cancelBtn = form.querySelector('button[type="button"]');
@@ -350,6 +450,7 @@ async function saveEpisodeTitle(event, form) {
     return false;
   }
   input.removeAttribute('aria-invalid');
+  setEpisodePending(id, true);
   input.disabled = true;
   if (cancelBtn) cancelBtn.disabled = true;
   if (saveBtn) {
@@ -364,7 +465,7 @@ async function saveEpisodeTitle(event, form) {
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || 'Failed to update title');
-    closeEpisodePanel(false);
+    if (document.getElementById('edit-' + id)?.hidden === false) closeEpisodePanel(false);
     lastEpisodePayload = '';
     await loadEpisodes();
     showToast('Episode updated');
@@ -374,9 +475,9 @@ async function saveEpisodeTitle(event, form) {
     input.disabled = false;
     if (cancelBtn) cancelBtn.disabled = false;
     if (saveBtn) {
-      saveBtn.disabled = false;
       saveBtn.textContent = 'Save';
     }
+    setEpisodePending(id, false);
   }
   return false;
 }
@@ -384,6 +485,81 @@ async function saveEpisodeTitle(event, form) {
 episodeList.addEventListener('keydown', event => {
   if (event.key === 'Escape') closeEpisodePanel();
 });
+
+const regenerateDialog = document.getElementById('regenerateDialog');
+const regenerateVoice = document.getElementById('regenerateVoice');
+const regenerateError = document.getElementById('regenerateError');
+const regenerateSubmit = document.getElementById('regenerateSubmit');
+
+function openRegeneration(button) {
+  const id = button.dataset.episodeId;
+  const ep = episodesById.get(decodeURIComponent(id));
+  if (!ep || episodeBusy(ep)) return;
+  closeEpisodePanel(false);
+  const tts = currentConfig?.tts;
+  const openai = tts?.provider === 'openai';
+  const settings = { ...DEFAULT_OPENAI_TTS, ...tts?.openai };
+  const suggestions = !tts ? [] : openai
+    ? [settings.voice, ...(TTS_VOICE_SUGGESTIONS[openAiVoiceKey(settings.api_mode, settings.model)] || [])]
+    : [tts.voice, 'sv-SE-SofieNeural', 'sv-SE-MattiasNeural'];
+  setTtsSuggestions('episodeVoiceSuggestions', [...new Set(suggestions)].filter(voice => voice && voice !== ep.voice));
+  document.getElementById('regenerateProvider').textContent = '· ' + (!tts ? 'Current TTS provider' : openai ? 'OpenAI / compatible' : 'Edge TTS');
+  document.getElementById('regenerateTitle').textContent = ep.title;
+  document.getElementById('regenerateCurrent').textContent = ep.voice ? 'Current voice · ' + ep.voice : 'Enter a voice name for the current TTS provider.';
+  regenerateDialog.dataset.episodeId = id;
+  regenerateVoice.value = '';
+  regenerateError.textContent = '';
+  regenerateDialog.showModal();
+}
+
+regenerateDialog.addEventListener('cancel', event => {
+  if (regenerateSubmit.disabled) event.preventDefault();
+});
+regenerateVoice.addEventListener('input', () => { regenerateError.textContent = ''; });
+
+async function regenerateEpisode(event) {
+  event.preventDefault();
+  if (regenerateSubmit.disabled) return;
+  const id = regenerateDialog.dataset.episodeId;
+  const ep = episodesById.get(decodeURIComponent(id));
+  if (!ep || episodeBusy(ep)) {
+    regenerateError.textContent = 'This episode is unavailable or busy. Close this dialog and try again later.';
+    return;
+  }
+  const voice = regenerateVoice.value.trim();
+  if (!voice || voice === ep.voice) {
+    regenerateError.textContent = 'Enter a different narration voice.';
+    regenerateVoice.focus();
+    return;
+  }
+  setEpisodePending(id, true);
+  regenerateError.textContent = '';
+  regenerateSubmit.textContent = 'Requesting…';
+  for (const control of regenerateDialog.querySelectorAll('input, button')) control.disabled = true;
+  try {
+    const r = await apiFetch('/api/episodes/' + id + '/regenerate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voice }),
+    });
+    if (r.status !== 202) {
+      const data = await r.json().catch(() => ({}));
+      throw new Error(data.error || 'Could not start regeneration.');
+    }
+    regenerateDialog.close();
+    const current = episodesById.get(ep.bookmarkId);
+    if (current) current.regeneration = { status: 'queued', voice };
+    lastEpisodePayload = '';
+    renderEpisodeList();
+    loadEpisodes();
+  } catch (e) {
+    if (e.message !== 'auth') regenerateError.textContent = e.message || 'Network error';
+  } finally {
+    setEpisodePending(id, false);
+    for (const control of regenerateDialog.querySelectorAll('input, button')) control.disabled = false;
+    regenerateSubmit.textContent = 'Regenerate audio';
+  }
+}
 
 async function loadEpisodes() {
   const requestVersion = ++episodeRequestVersion;
@@ -398,47 +574,57 @@ async function loadEpisodes() {
       loadSpotifyCapacity();
     }
     lastEpisodePayload = payload;
-    episodesById = new Map(episodes.map(ep => [ep.bookmarkId, ep]));
-    const expandedId = episodeList.querySelector('[aria-expanded="true"]')?.getAttribute('aria-controls');
-    const activeEditInput = expandedId?.startsWith('edit-')
-      ? document.getElementById(expandedId)?.querySelector('.episode-title-input')
-      : null;
-    const editDraft = activeEditInput ? {
-      value: activeEditInput.value,
-      focused: document.activeElement === activeEditInput,
-      start: activeEditInput.selectionStart,
-      end: activeEditInput.selectionEnd,
-      invalid: activeEditInput.getAttribute('aria-invalid'),
-    } : null;
-    document.getElementById('spotifyColumn').hidden = !episodes.some(ep => ep.spotify || ep.spotifyRetry);
-    episodeList.innerHTML = episodes.length
-      ? episodes.map(renderEpisode).join('')
-      : '<li class="empty-state">No episodes yet. Tag an article in Instapaper to get started.</li>';
-    if (expandedId) {
-      const panel = document.getElementById(expandedId);
-      const button = panel?.closest('li').querySelector('[aria-controls="' + expandedId + '"]');
-      if (button && !button.disabled) {
-        panel.hidden = false;
-        button.setAttribute('aria-expanded', 'true');
-        if (editDraft) {
-          const restoredInput = panel.querySelector('.episode-title-input');
-          if (restoredInput) {
-            restoredInput.value = editDraft.value;
-            if (editDraft.invalid) restoredInput.setAttribute('aria-invalid', editDraft.invalid);
-            if (editDraft.focused) {
-              restoredInput.focus({ preventScroll: true });
-              if (editDraft.start !== null && editDraft.end !== null) {
-                restoredInput.setSelectionRange(editDraft.start, editDraft.end);
-              }
+    const updated = new Map(episodes.map(ep => [ep.bookmarkId, ep]));
+    if (playingEpisodeId !== null) {
+      const current = decodeURIComponent(playingEpisodeId);
+      if (episodesById.get(current)?.filename !== updated.get(current)?.filename) stopEpisodePlayback();
+    }
+    episodesById = updated;
+    renderEpisodeList();
+  } catch (e) {
+    console.error('Failed to load episodes:', e);
+  }
+}
+
+function renderEpisodeList() {
+  const episodes = sortedEpisodes(episodesById.values(), episodeSort.value);
+  const expandedId = episodeList.querySelector('[aria-expanded="true"]')?.getAttribute('aria-controls');
+  const activeEditInput = expandedId?.startsWith('edit-')
+    ? document.getElementById(expandedId)?.querySelector('.episode-title-input')
+    : null;
+  const editDraft = activeEditInput ? {
+    value: activeEditInput.value,
+    focused: document.activeElement === activeEditInput,
+    start: activeEditInput.selectionStart,
+    end: activeEditInput.selectionEnd,
+    invalid: activeEditInput.getAttribute('aria-invalid'),
+  } : null;
+  document.getElementById('spotifyColumn').hidden = !episodes.some(ep => ep.spotify || ep.spotifyRetry);
+  episodeList.innerHTML = episodes.length
+    ? episodes.map(renderEpisode).join('')
+    : '<li class="empty-state">No episodes yet. Tag an article in Instapaper to get started.</li>';
+  if (expandedId) {
+    const panel = document.getElementById(expandedId);
+    const button = panel?.closest('li').querySelector('[aria-controls="' + expandedId + '"]');
+    if (button && (!button.disabled || editDraft)) {
+      panel.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      if (editDraft) {
+        const restoredInput = panel.querySelector('.episode-title-input');
+        if (restoredInput) {
+          restoredInput.value = editDraft.value;
+          if (editDraft.invalid) restoredInput.setAttribute('aria-invalid', editDraft.invalid);
+          if (editDraft.focused) {
+            restoredInput.focus({ preventScroll: true });
+            if (editDraft.start !== null && editDraft.end !== null) {
+              restoredInput.setSelectionRange(editDraft.start, editDraft.end);
             }
           }
         }
       }
     }
-    attachEpisodePlayer();
-  } catch (e) {
-    console.error('Failed to load episodes:', e);
   }
+  applyEpisodeFilters();
 }
 
 function renderLogs() {
@@ -564,12 +750,15 @@ configPanel.addEventListener('input', clearEditedFieldError);
 function syncPlayButton() {
   if (playingEpisodeId === null) return;
   const playing = !episodeAudio.paused && !episodeAudio.error;
-  const button = document.getElementById('episode-' + playingEpisodeId)?.querySelector('.episode-play');
-  if (!button) return;
-  button.dataset.playing = String(playing);
-  button.title = playing ? 'Pause episode' : 'Play episode';
-  button.setAttribute('aria-label', button.title);
-  button.firstElementChild.innerHTML = episodeIcon(playing ? 'pause' : 'play');
+  const rowButton = document.getElementById('episode-' + playingEpisodeId)?.querySelector('.episode-play');
+  for (const button of [rowButton, filteredPlayback]) {
+    if (!button || button.hidden) continue;
+    button.dataset.playing = String(playing);
+    button.title = playing ? 'Pause episode' : 'Play episode';
+    const title = button.querySelector('bdi')?.textContent;
+    button.setAttribute('aria-label', title ? button.title + ' · ' + title : button.title);
+    button.firstElementChild.innerHTML = episodeIcon(playing ? 'pause' : 'play');
+  }
 }
 
 function syncPlaybackTime() {
@@ -599,13 +788,21 @@ episodeAudio.addEventListener('error', () => {
 function attachEpisodePlayer() {
   if (playingEpisodeId === null) return;
   const row = document.getElementById('episode-' + playingEpisodeId);
-  if (row) {
+  if (!row) return stopEpisodePlayback();
+  filteredPlayback.hidden = !row.hidden;
+  if (row.hidden) {
+    filteredPlayback.dataset.episodeId = playingEpisodeId;
+    filteredPlayback.querySelector('bdi').textContent = row.querySelector('.episode-title').textContent;
+    episodeList.before(episodePlayer);
+  } else {
     row.querySelector('.episode-grid').after(episodePlayer);
-    episodePlayer.hidden = false;
-    syncPlayButton();
-    syncPlaybackTime();
-    return;
   }
+  episodePlayer.hidden = false;
+  syncPlayButton();
+  syncPlaybackTime();
+}
+
+function stopEpisodePlayback() {
   playingEpisodeId = null;
   episodePlayer.hidden = true;
   episodeList.after(episodePlayer);
@@ -653,15 +850,16 @@ async function reviewSpotifyDeletion(episode) {
 }
 
 async function retrySpotifyEpisode(btn) {
-  const ep = episodesById.get(decodeURIComponent(btn.dataset.episodeId));
-  if (!ep?.spotify) return;
+  const id = btn.dataset.episodeId;
+  const ep = episodesById.get(decodeURIComponent(id));
+  if (!ep?.spotify || ep.spotifyRetryIssue || episodeBusy(ep)) return;
   const confirmDuplicateRisk = !ep.spotify.awaitingApproval && !ep.spotify.episodeId && !ep.spotify.episodeUri;
   if (confirmDuplicateRisk) {
     const deletion = currentConfig?.spotify_upload?.auto_delete_oldest
       ? ' If the show is full, this can also remove the oldest eligible Spotify episode.' : '';
     if (!confirm('The previous upload may have succeeded. Check the show first. Retrying could create a duplicate.' + deletion + ' Continue?')) return;
   }
-  btn.disabled = true;
+  setEpisodePending(id, true);
   try {
     const approval = ep.spotify.awaitingApproval ? await reviewSpotifyDeletion(ep) : undefined;
     if (ep.spotify.awaitingApproval && !approval) return;
@@ -677,17 +875,17 @@ async function retrySpotifyEpisode(btn) {
   } catch (e) {
     if (e.message !== 'auth') showToast(e.message || 'Network error', 'error', 7000);
   } finally {
-    btn.disabled = false;
+    setEpisodePending(id, false);
   }
 }
 
 // The API permanently removes the MP3. Allow Undo before sending the request.
 function scheduleEpisodeDelete(id) {
   const episode = episodesById.get(decodeURIComponent(id));
-  if (!episode || episode.spotifyRetry || pendingDeletes.has(id)) return;
+  if (!episode || episodeBusy(episode)) return;
   pendingDeletes.set(id, setTimeout(() => deleteEpisode(id), 5000));
   document.getElementById('episode-' + id).outerHTML = renderEpisode(episode);
-  if (playingEpisodeId === id) attachEpisodePlayer();
+  applyEpisodeFilters();
   document.getElementById('pending-' + id).querySelector('button').focus({ preventScroll: true });
 }
 
@@ -703,13 +901,21 @@ function restoreEpisode(id) {
   const row = document.getElementById('pending-' + id);
   if (!row) return;
   row.outerHTML = renderEpisode(episodesById.get(decodeURIComponent(id)));
+  applyEpisodeFilters();
   document.getElementById('episode-' + id).querySelector('.episode-delete').focus({ preventScroll: true });
 }
 
 async function deleteEpisode(id) {
   const row = document.getElementById('pending-' + id);
-  if (!row) {
+  const episode = episodesById.get(decodeURIComponent(id));
+  if (!row || !episode) {
     pendingDeletes.delete(id);
+    applyEpisodeFilters();
+    return;
+  }
+  if (episodeJobActive(episode)) {
+    restoreEpisode(id);
+    showToast('This episode is busy. Wait until it finishes before deleting.', 'error');
     return;
   }
   pendingDeletes.set(id, null);
@@ -718,7 +924,9 @@ async function deleteEpisode(id) {
     const r = await apiFetch('/api/episodes/' + id, { method: 'DELETE' });
     if (!r.ok) throw new Error((await r.json()).error || 'Failed to delete');
     pendingDeletes.delete(id);
+    episodesById.delete(decodeURIComponent(id));
     document.getElementById('pending-' + id)?.remove();
+    applyEpisodeFilters();
     showToast('Episode deleted. Re-import from Imports.');
     if (document.getElementById('tab-imports').classList.contains('active')) loadImports();
     loadStatus();
@@ -1061,13 +1269,16 @@ function syncTtsModelsSource() {
   button.textContent = 'Fetch models';
 }
 
+function openAiVoiceKey(mode, model) {
+  return mode === 'speech' && ['tts-1', 'tts-1-hd'].includes(model.trim()) ? 'tts-1' : mode;
+}
+
 function updateTtsVoiceSuggestions() {
   const mode = getValue('cfg-tts-openai-api_mode');
   const speech = mode === 'speech';
-  const legacy = speech && ['tts-1', 'tts-1-hd'].includes(getValue('cfg-tts-openai-model').trim());
-  const key = legacy ? 'tts-1' : mode;
+  const key = openAiVoiceKey(mode, getValue('cfg-tts-openai-model'));
   setTtsSuggestions('tts-voice-suggestions', TTS_VOICE_SUGGESTIONS[key]);
-  document.getElementById('tts-voice-help').textContent = 'Documented OpenAI voices for ' + (legacy ? 'tts-1 / tts-1-hd' : speech ? 'Speech API' : mode === 'realtime' ? 'Realtime' : 'Audio Chat') + '. Custom voice names are also allowed; verify them with Test connection & voice.';
+  document.getElementById('tts-voice-help').textContent = 'Documented OpenAI voices for ' + (key === 'tts-1' ? 'tts-1 / tts-1-hd' : speech ? 'Speech API' : mode === 'realtime' ? 'Realtime' : 'Audio Chat') + '. Custom voice names are also allowed; verify them with Test connection & voice.';
 }
 
 async function fetchTtsModels() {
