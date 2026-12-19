@@ -320,6 +320,7 @@ describe("admin trigger", () => {
         expect(() => new Function(renderedScript ?? "")).not.toThrow();
         expect(adminHtml).toContain('role="tablist"');
         expect(adminHtml).toContain("saveEpisodeTitle");
+        expect(adminHtml).not.toContain('value="${escapeHtml(ep.title)}"');
 
         const update = await fetch(`${baseUrl}/api/episodes/123`, {
             method: "PUT",
@@ -327,13 +328,13 @@ describe("admin trigger", () => {
                 "Content-Type": "application/json",
                 Cookie: cookie,
             },
-            body: JSON.stringify({ title: " Edited title " }),
+            body: JSON.stringify({ title: ' "Quoted" title ' }),
         });
         const body = await update.json();
 
         expect(update.status).toBe(200);
-        expect(body.episode.title).toBe("Edited title");
-        expect(state.getProcessedBookmarks()[0].title).toBe("Edited title");
+        expect(body.episode.title).toBe('"Quoted" title');
+        expect(state.getProcessedBookmarks()[0].title).toBe('"Quoted" title');
 
         const invalid = await fetch(`${baseUrl}/api/episodes/123`, {
             method: "PUT",

@@ -2337,7 +2337,7 @@ function renderEpisode(ep) {
       </button>
     </div>\` : ''}
     <form class="episode-panel episode-edit-panel" id="edit-\${id}" data-episode-id="\${id}" hidden onsubmit="return saveEpisodeTitle(event, this)">
-      <input type="text" class="episode-title-input" aria-label="Episode title" value="\${escapeHtml(ep.title)}" required>
+      <input type="text" class="episode-title-input" aria-label="Episode title" required>
       <button type="button" onclick="closeEpisodePanel()">Cancel</button>
       <button type="submit" class="episode-save">Save</button>
     </form>
@@ -2440,6 +2440,16 @@ async function loadEpisodes() {
     lastEpisodePayload = payload;
     episodesById = new Map(episodes.map(ep => [ep.bookmarkId, ep]));
     const expandedId = episodeList.querySelector('[aria-expanded="true"]')?.getAttribute('aria-controls');
+    const activeEditInput = expandedId?.startsWith('edit-')
+      ? document.getElementById(expandedId)?.querySelector('.episode-title-input')
+      : null;
+    const editDraft = activeEditInput ? {
+      value: activeEditInput.value,
+      focused: document.activeElement === activeEditInput,
+      start: activeEditInput.selectionStart,
+      end: activeEditInput.selectionEnd,
+      invalid: activeEditInput.getAttribute('aria-invalid'),
+    } : null;
     document.getElementById('spotifyColumn').hidden = !episodes.some(ep => ep.spotify || ep.spotifyRetry);
     episodeList.innerHTML = episodes.length
       ? episodes.map(renderEpisode).join('')
@@ -2450,6 +2460,19 @@ async function loadEpisodes() {
       if (button && !button.disabled) {
         panel.hidden = false;
         button.setAttribute('aria-expanded', 'true');
+        if (editDraft) {
+          const restoredInput = panel.querySelector('.episode-title-input');
+          if (restoredInput) {
+            restoredInput.value = editDraft.value;
+            if (editDraft.invalid) restoredInput.setAttribute('aria-invalid', editDraft.invalid);
+            if (editDraft.focused) {
+              restoredInput.focus({ preventScroll: true });
+              if (editDraft.start !== null && editDraft.end !== null) {
+                restoredInput.setSelectionRange(editDraft.start, editDraft.end);
+              }
+            }
+          }
+        }
       }
     }
     attachEpisodePlayer();
