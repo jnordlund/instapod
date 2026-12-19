@@ -17,7 +17,8 @@ async function main() {
 
     // 2. Initialize state (for the server to read — pipeline writes its own)
     const state = new StateManager(config.data_dir);
-    const imports = new ImportRunner();
+    state.recoverInterruptedUploads();
+    const imports = new ImportRunner(undefined, state);
     console.log(`[state] Data dir: ${config.data_dir}`);
 
     let schedulerTask: ReturnType<typeof startScheduler> | null = null;

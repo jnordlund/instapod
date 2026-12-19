@@ -290,7 +290,8 @@ export function createAdminRouter(
     res.set("Cache-Control", "no-store");
     res.json(episodes.map(episode => ({
       ...episode,
-      spotifyRetry: spotifyRetries.getJob(episode.bookmarkId),
+      spotifyRetry: spotifyRetries.getJob(episode.bookmarkId) ??
+        (episode.spotify?.uploading ? { status: "running", mode: "upload" } : undefined),
       spotifyRetryIssue: episode.spotify?.error || episode.spotify?.awaitingApproval ? spotifyRetryIssue(getConfig()) : undefined,
     })));
   });
@@ -343,6 +344,7 @@ export function createAdminRouter(
     }
     const episodes = state.getProcessedBookmarks();
     const episode = episodes.find((e) => e.bookmarkId === bookmarkId);
+    if (episode?.spotify?.uploading) return res.status(409).json({ error: "Wait for the Spotify upload to finish." });
 
     if (!episode || !isAudioFilename(episode.filename)) {
       return res.status(404).json({ error: "Episode not found" });

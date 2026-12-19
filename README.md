@@ -260,7 +260,7 @@ spotify_upload:
 
 Set `show_id` to keep uploading to the same show. With no ID, `new_show` creates a new show on each upload. If both fields are empty, the CLI uses its most recent show or creates one.
 
-In **Episodes**, select **Failed** to see the error and retry an upload, or **Unverified** to retry a status check without uploading again. On small screens, tap the warning icon. The trash button deletes the local MP3 and RSS entry. After confirming, you have five seconds to select **Undo** before Instapod sends the deletion request.
+Instapod saves local audio and the episode record before starting an upload. If the process stops mid-upload, check the Spotify show before retrying. When no remote ID was saved, a retry requires confirmation because Spotify may have already created the episode. In **Episodes**, select **Failed** to see the error or **Unverified** to check a known episode ID without uploading again. On small screens, tap the warning icon.
 
 #### When a Spotify show is full
 
@@ -300,7 +300,7 @@ The matching environment variables are `SPOTIFY_UPLOAD_EPISODE_LIMIT` and `SPOTI
 index.ts          → Express server + scheduler
 scheduler.ts      → Spawns pipeline as child process (cron)
 pipeline-runner.ts → Standalone pipeline script
-worker.ts         → Fetch → parse → translate → TTS → optional Spotify upload → save state
+worker.ts         → Fetch → parse → translate → TTS → save episode → optional Spotify upload
 onboarding.ts     → Setup readiness and runnable-config checks
 spotify.ts        → save-to-spotify install/auth/upload wrapper
 tts.ts            → Spawns TTS in child process

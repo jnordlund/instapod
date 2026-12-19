@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import type { AppConfig, ProcessedBookmark } from "./types.js";
 import type { StateManager } from "./state.js";
 import { checkSpotifyEpisodeStatus, resolveSpotifyCliPath } from "./spotify.js";
-import { uploadWithSpotifyCapacity, type SpotifyApproval } from "./spotify-capacity.js";
+import { uploadSavedEpisode, type SpotifyApproval } from "./spotify-capacity.js";
 import { enqueueWork } from "./work-queue.js";
 import { addLog } from "./logs.js";
 
@@ -59,20 +59,28 @@ export class SpotifyRetryManager {
                 const config = this.getConfig();
                 const current = this.state.getProcessedBookmarks().find(ep => ep.bookmarkId === id);
                 if (!current) throw new Error("Episode not found");
-                if (current.spotify?.removedAt) return;
+                if (current.spotify?.removedAt || current.spotify?.uploading) return;
+                // State can change while queued. A previous attempt may now have an ID.
+                if (mode === "upload" && (current.spotify?.episodeId || current.spotify?.episodeUri
+                    || !!approval !== !!current.spotify?.awaitingApproval || (!approval && !current.spotify?.error))) return;
+                if (mode === "status" && !(current.spotify?.episodeId || current.spotify?.episodeUri)) return;
                 this.validate(config, current, mode);
+                if (mode === "upload") this.state.updateSpotify(id, { uploading: true });
                 const spotify = mode === "status"
                     ? await checkSpotifyEpisodeStatus(config, current.spotify!)
-                    : await uploadWithSpotifyCapacity(config, this.state, {
+                    : await uploadSavedEpisode(config, this.state, id, {
                         filePath: this.audioPath(config, current), title: current.title, source: current.source,
                     }, approval);
-                this.state.updateSpotify(id, spotify);
+                if (mode === "status") this.state.updateSpotify(id, spotify);
                 const outcome = spotify.awaitingApproval ? "waiting for approval in Episodes" : spotify.error || "completed";
                 addLog(spotify.error ? "error" : "info", `Spotify ${mode} retry for ${id}: ${outcome}`, "spotify");
             } catch (err) {
                 const message = err instanceof Error ? err.message : String(err);
                 const current = this.state.getProcessedBookmarks().find(ep => ep.bookmarkId === id);
-                if (current) this.state.updateSpotify(id, { ...(mode === "status" ? current.spotify : {}), error: message });
+                if (current) {
+                    const { uploading, ...previous } = current.spotify ?? {};
+                    this.state.updateSpotify(id, { ...previous, error: message });
+                }
                 addLog("error", `Spotify ${mode} retry for ${id}: ${message}`, "spotify");
             } finally {
                 this.jobs.delete(id);

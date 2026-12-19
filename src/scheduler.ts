@@ -7,6 +7,8 @@ import { addLog } from "./logs.js";
 import { resolveNodeScriptCommand } from "./node-script.js";
 import { enqueueWork, isWorkPending } from "./work-queue.js";
 
+import type { StateManager } from "./state.js";
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /**
@@ -137,7 +139,7 @@ type ImportStatus = "idle" | "queued" | "running" | "completed" | "failed";
 export class ImportRunner {
     private currentStatus: ImportStatus = "idle";
 
-    constructor(private readonly run: () => Promise<void> = spawnPipeline) {}
+    constructor(private readonly run: () => Promise<void> = spawnPipeline, private readonly state?: StateManager) {}
 
     get status(): ImportStatus {
         return this.currentStatus;
@@ -157,6 +159,13 @@ export class ImportRunner {
             } catch (err) {
                 this.currentStatus = "failed";
                 console.error("[import] Pipeline failed:", err);
+            } finally {
+                try {
+                    this.state?.recoverInterruptedUploads();
+                } catch (error) {
+                    this.currentStatus = "failed";
+                    console.error("[import] Cannot recover interrupted Spotify uploads:", error);
+                }
             }
         });
     }

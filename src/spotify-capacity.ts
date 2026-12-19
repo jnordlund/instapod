@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import {
-    checkSpotifyUploadFiles, deleteSpotifyEpisode, listSpotifyEpisodes, resolveSpotifyShowId,
+    checkSpotifyEpisodeStatus, checkSpotifyUploadFiles, deleteSpotifyEpisode, listSpotifyEpisodes, resolveSpotifyShowId,
     uploadEpisodeToSpotify, type SpotifyEpisode,
 } from "./spotify.js";
 import type { StateManager } from "./state.js";
@@ -9,6 +9,32 @@ import type { AppConfig, SpotifyUploadState } from "./types.js";
 export interface SpotifyApproval {
     showId: string;
     episodeId: string;
+}
+
+/** Call only after persisting the episode with uploading=true. Never replay a remote write. */
+export async function uploadSavedEpisode(
+    config: AppConfig, state: StateManager, id: string,
+    input: Parameters<typeof uploadEpisodeToSpotify>[1], approval?: SpotifyApproval,
+): Promise<SpotifyUploadState> {
+    const wait = config.spotify_upload?.wait_for_ready;
+    const immediate = wait
+        ? { ...config, spotify_upload: { ...config.spotify_upload!, wait_for_ready: false } }
+        : config;
+    let result: SpotifyUploadState | undefined;
+    try {
+        result = await uploadWithSpotifyCapacity(immediate, state, input, approval);
+        if (wait && (result.episodeId || result.episodeUri)) {
+            // A crash during the long readiness check must leave only a status retry.
+            state.updateSpotify(id, { ...result, uploading: true });
+            result = await checkSpotifyEpisodeStatus(config, result);
+        }
+        state.updateSpotify(id, result);
+    } catch (error) {
+        // Keep any ID already obtained, including when the final state write failed.
+        result = { ...result, error: error instanceof Error ? error.message : String(error) };
+        state.updateSpotify(id, result);
+    }
+    return result;
 }
 
 interface SpotifyCapacity {

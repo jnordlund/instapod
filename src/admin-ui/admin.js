@@ -649,7 +649,11 @@ async function retrySpotifyEpisode(btn) {
   const ep = episodesById.get(decodeURIComponent(btn.dataset.episodeId));
   if (!ep?.spotify) return;
   const confirmDuplicateRisk = !ep.spotify.awaitingApproval && !ep.spotify.episodeId && !ep.spotify.episodeUri;
-  if (confirmDuplicateRisk && !confirm('The previous upload may have succeeded. Retrying could create a duplicate Spotify episode. Continue?')) return;
+  if (confirmDuplicateRisk) {
+    const deletion = currentConfig?.spotify_upload?.auto_delete_oldest
+      ? ' If the show is full, this can also remove the oldest eligible Spotify episode.' : '';
+    if (!confirm('The previous upload may have succeeded. Check the show first. Retrying could create a duplicate.' + deletion + ' Continue?')) return;
+  }
   btn.disabled = true;
   try {
     const approval = ep.spotify.awaitingApproval ? await reviewSpotifyDeletion(ep) : undefined;

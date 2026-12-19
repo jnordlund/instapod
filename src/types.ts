@@ -151,6 +151,7 @@ export interface ProcessedBookmark {
 }
 
 export interface SpotifyUploadState {
+    uploading?: boolean;
     uploadedAt?: string;
     episodeId?: string;
     episodeUri?: string;

@@ -9,6 +9,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isSpotifyState(value: unknown): boolean {
     return isRecord(value)
+        && (value.uploading === undefined || typeof value.uploading === "boolean")
         && (value.awaitingApproval === undefined || typeof value.awaitingApproval === "boolean")
         && ["uploadedAt", "episodeId", "episodeUri", "showId", "readyStatus", "removedAt", "error"]
             .every(key => value[key] === undefined || typeof value[key] === "string");
@@ -79,6 +80,20 @@ export class StateManager {
         });
     }
 
+    // Called only at a work queue boundary, when no upload can still be active.
+    recoverInterruptedUploads(): void {
+        this.mutate(state => {
+            let changed = false;
+            for (const episode of Object.values(state.processedBookmarks)) {
+                if (!episode.spotify?.uploading) continue;
+                const { uploading, ...previous } = episode.spotify;
+                episode.spotify = { ...previous, error: "Spotify upload interrupted. Check the show before retrying." };
+                changed = true;
+            }
+            return changed ? true : null;
+        });
+    }
+
     getProcessedBookmarks(): ProcessedBookmark[] {
         return Object.values(this.load().processedBookmarks).sort(
             (a, b) => new Date(b.pubDate).getTime() - new Date(a.pubDate).getTime()
@@ -106,7 +121,8 @@ export class StateManager {
 
     removeProcessed(bookmarkId: string): boolean {
         return this.mutate(state => {
-            if (!(bookmarkId in state.processedBookmarks)) return null;
+            const episode = state.processedBookmarks[bookmarkId];
+            if (!episode || episode.spotify?.uploading) return null;
             delete state.processedBookmarks[bookmarkId];
             return true;
         }) === true;

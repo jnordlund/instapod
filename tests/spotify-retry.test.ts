@@ -135,6 +135,18 @@ describe("Spotify retries", () => {
         expect(isWorkPending()).toBe(false);
     });
 
+    it("does not issue a queued upload after a remote ID has been saved", async () => {
+        const { state, retries } = setup();
+        const gate = deferred();
+        void enqueueWork(() => gate.promise);
+        retries.request("123", true);
+        state.updateSpotify("123", { episodeId: "already-uploaded", error: "Still processing" });
+        gate.resolve();
+        await enqueueWork(async () => {});
+        expect(uploadEpisodeToSpotify).not.toHaveBeenCalled();
+        expect(state.getProcessedBookmarks()[0].spotify?.episodeId).toBe("already-uploaded");
+    });
+
     it("revalidates configuration after waiting and saves failures for another attempt", async () => {
         const { retries, config, state } = setup();
         const gate = deferred();
@@ -230,6 +242,29 @@ describe("Spotify show capacity", () => {
     const approval = { showId: "target", episodeId: "2" };
     const pending = { awaitingApproval: true, showId: "target" };
     const drain = () => enqueueWork(async () => {});
+
+    it("persists the in-progress replacement and consumes approval before remote deletion", async () => {
+        const { state, retries, dir, episodes } = fullShow();
+        state.updateSpotify("123", pending);
+        const gate = deferred();
+        const entered = deferred();
+        vi.mocked(deleteSpotifyEpisode).mockImplementationOnce(async () => {
+            entered.resolve();
+            await gate.promise;
+        });
+        vi.mocked(listSpotifyEpisodes).mockResolvedValueOnce(episodes).mockResolvedValue(episodes.filter(ep => ep.id !== "2"));
+        retries.request("123", false, approval);
+        try {
+            await entered.promise;
+            const checkpoint = new StateManager(dir).getProcessedBookmarks().find(ep => ep.bookmarkId === "123");
+            expect(checkpoint?.spotify).toEqual({ uploading: true });
+        } finally {
+            gate.resolve();
+            await drain();
+        }
+        expect(deleteSpotifyEpisode).toHaveBeenCalledOnce();
+        expect(uploadEpisodeToSpotify).toHaveBeenCalledOnce();
+    });
 
     it("reports live capacity only to admins and waits for a separate approval even after retry confirmation", async () => {
         const { config, state, spotify } = fullShow();
