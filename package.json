@@ -6,7 +6,7 @@
     "main": "dist/index.js",
     "scripts": {
         "dev": "tsx watch src/index.ts",
-        "build": "tsc",
+        "build": "tsc && node -e \"require('node:fs').cpSync('src/admin-ui', 'dist/admin-ui', { recursive: true })\"",
         "start": "node dist/index.js",
         "test": "vitest run",
         "test:watch": "vitest"

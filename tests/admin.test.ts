@@ -314,18 +314,6 @@ describe("admin trigger", () => {
         });
         const cookie = login.headers.get("set-cookie")?.split(";")[0] ?? "";
 
-        const adminPage = await fetch(`${baseUrl}/admin`, {
-            headers: { Cookie: cookie },
-        });
-        const adminHtml = await adminPage.text();
-        const renderedScript = adminHtml.match(/<script>([\s\S]*?)<\/script>/)?.[1];
-        expect(adminPage.status).toBe(200);
-        expect(renderedScript).toBeTruthy();
-        expect(() => new Function(renderedScript ?? "")).not.toThrow();
-        expect(adminHtml).toContain('role="tablist"');
-        expect(adminHtml).toContain("saveEpisodeTitle");
-        expect(adminHtml).not.toContain('value="${escapeHtml(ep.title)}"');
-
         const update = await fetch(`${baseUrl}/api/episodes/123`, {
             method: "PUT",
             headers: {

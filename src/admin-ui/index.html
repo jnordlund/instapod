@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Instapod Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/admin/assets/admin.css">
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>Instapod</h1>
+    <div style="display:flex;gap:10px;align-items:center;">
+      <span class="badge ok" id="statusBadge">● Online</span>
+      <button class="btn btn-ghost btn-sm" onclick="doLogout()">Logout</button>
+    </div>
+  </header>
+
+  <!-- Status bar -->
+  <div class="status-bar">
+    <div class="stat">
+      <div class="label">Episodes</div>
+      <div class="value" id="episodeCount">—</div>
+    </div>
+    <div class="stat" id="spotifyCapacity" hidden>
+      <div class="label capacity-heading">
+        Spotify episodes
+        <button class="capacity-refresh" aria-label="Refresh Spotify capacity" onclick="loadSpotifyCapacity()">↻</button>
+      </div>
+      <div class="value" id="spotifyCount" role="status">—</div>
+      <progress id="spotifyMeter" aria-label="Spotify episodes" hidden></progress>
+      <div class="form-help" id="spotifyCapacityNote"></div>
+    </div>
+    <div class="stat">
+      <div class="label">Last Run</div>
+      <div class="value" id="lastRun">—</div>
+    </div>
+    <div class="stat">
+      <div class="label">Actions</div>
+      <div class="value">
+        <button class="btn btn-primary btn-sm" onclick="triggerPipeline()" id="triggerBtn" disabled>
+          ▶ Run Now
+        </button>
+      </div>
+      <div id="importStatus" class="form-help import-status" role="status">Checking import status…</div>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs" role="tablist">
+    <button type="button" class="tab active" onclick="switchTab('episodes')">Episodes</button>
+    <button type="button" class="tab" id="tabBtnSetup" onclick="switchTab('setup')" hidden>Setup</button>
+    <button type="button" class="tab" onclick="switchTab('config')">Configuration</button>
+    <button type="button" class="tab" onclick="switchTab('logs')">Logs</button>
+  </div>
+
+  <!-- Setup tab -->
+  <div class="tab-content" id="tab-setup">
+    <div class="setup-hero">
+      <div class="setup-panel">
+        <h2>Finish first-run setup</h2>
+        <p id="setupSummary">Checking setup status...</p>
+        <div class="setup-actions">
+          <button class="btn btn-primary" onclick="saveSetupForm()" id="setupSaveBtn">Save setup</button>
+          <button class="btn btn-ghost" onclick="switchTab('config')">Advanced configuration</button>
+        </div>
+        <div class="field-error" id="setupSaveResult" role="alert"></div>
+        <div class="setup-blockers" id="setupBlockers"></div>
+      </div>
+      <div class="setup-panel setup-progress">
+        <div class="big" id="setupProgressValue">—</div>
+        <div class="caption" id="setupProgressCaption">Required steps complete</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="icon">1</span> Connect Instapaper</h2>
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="setup-instapaper-username">Username</label>
+          <input type="text" id="setup-instapaper-username" autocomplete="username">
+        </div>
+        <div class="form-group">
+          <label for="setup-instapaper-password">Password</label>
+          <input type="password" id="setup-instapaper-password" autocomplete="current-password">
+        </div>
+        <div class="form-group">
+          <label for="setup-instapaper-consumer_key">Consumer Key</label>
+          <input type="text" id="setup-instapaper-consumer_key">
+        </div>
+        <div class="form-group">
+          <label for="setup-instapaper-consumer_secret">Consumer Secret</label>
+          <input type="password" id="setup-instapaper-consumer_secret">
+        </div>
+        <div class="form-group full" style="align-items:flex-start;">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="testInstapaper()" id="setupInstapaperTestBtn">Test Instapaper</button>
+          <div class="form-help" id="setupInstapaperTestResult" role="status">Add credentials, then test the connection.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="icon">2</span> Configure translation</h2>
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="setup-translation-api_base">API Base URL</label>
+          <input type="url" id="setup-translation-api_base">
+        </div>
+        <div class="form-group">
+          <label for="setup-translation-api_key">API Key</label>
+          <input type="password" id="setup-translation-api_key">
+        </div>
+        <div class="form-group">
+          <label for="setup-translation-model">Model</label>
+          <input type="text" id="setup-translation-model">
+        </div>
+        <div class="form-group">
+          <label for="setup-translation-target_language">Target Language</label>
+          <input type="text" id="setup-translation-target_language">
+        </div>
+        <div class="form-group full" style="align-items:flex-start;">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="testTranslation()" id="setupTranslationTestBtn">Test Translation</button>
+          <div class="form-help" id="setupTranslationTestResult" role="status">Use any OpenAI-compatible chat completions API.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="icon">3</span> Publish the feed</h2>
+      <div class="form-grid">
+        <div class="form-group full">
+          <label for="setup-server-base_url">Base URL</label>
+          <input type="url" id="setup-server-base_url" placeholder="https://pod.example.com" aria-describedby="setup-base-url-help">
+          <div class="form-help" id="setup-base-url-help">This is used to generate the public RSS and audio URLs.</div>
+        </div>
+        <div class="form-group">
+          <label for="setup-feed-title">Feed Title</label>
+          <input type="text" id="setup-feed-title">
+        </div>
+        <div class="form-group">
+          <label for="setup-feed-author">Feed Author</label>
+          <input type="text" id="setup-feed-author">
+        </div>
+        <div class="form-group full">
+          <label for="setup-feed-description">Feed Description</label>
+          <input type="text" id="setup-feed-description">
+        </div>
+        <div class="form-group">
+          <label for="setup-feed-language">Language</label>
+          <input type="text" id="setup-feed-language" placeholder="sv">
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="icon">4</span> Run the first import</h2>
+      <div id="setupSteps" class="setup-steps">
+        <div class="empty-state">Checking setup...</div>
+      </div>
+      <div class="setup-actions">
+        <div class="form-help" id="setupRunHint">Complete the required setup before running the pipeline.</div>
+        <button class="btn btn-primary" onclick="triggerPipeline()" id="setupRunBtn" disabled>Run Now</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Episodes tab -->
+  <div class="tab-content active" id="tab-episodes">
+    <div class="card playlist">
+      <div class="episode-grid playlist-heading">
+        <h2 id="episodesHeading">Episodes</h2>
+        <span id="spotifyColumn" hidden>Spotify</span>
+      </div>
+      <ul class="episode-list" id="episodeList" aria-labelledby="episodesHeading">
+        <li class="empty-state">Loading...</li>
+      </ul>
+      <audio id="episodeAudio" preload="none"></audio>
+      <div id="episodePlayer" class="episode-playback" hidden>
+        <span id="episodeElapsed">0:00</span>
+        <input type="range" id="episodeSeek" min="0" value="0" aria-label="Playback position">
+        <span id="episodeDuration"></span>
+        <div id="episodeAudioError" class="episode-playback-error" role="status"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Logs tab -->
+  <div class="tab-content" id="tab-logs">
+    <div class="card">
+      <h2>Logs</h2>
+      <div class="log-toolbar">
+        <div class="log-meta" id="logsMeta">Loading...</div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text2);font-size:0.8rem;">
+            <input type="checkbox" id="logs-auto-refresh" checked>
+            Auto refresh
+          </label>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="loadLogs(true)">Refresh</button>
+        </div>
+      </div>
+      <pre class="log-viewer" id="logViewer">Loading logs...</pre>
+    </div>
+  </div>
+
+  <!-- Config tab -->
+  <div class="tab-content" id="tab-config">
+
+    <!-- Instapaper -->
+    <div class="card">
+      <h2>Instapaper</h2>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Username</label>
+          <input type="text" id="cfg-instapaper-username">
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" id="cfg-instapaper-password">
+        </div>
+        <div class="form-group">
+          <label>Consumer Key</label>
+          <input type="text" id="cfg-instapaper-consumer_key">
+        </div>
+        <div class="form-group">
+          <label>Consumer Secret</label>
+          <input type="password" id="cfg-instapaper-consumer_secret">
+        </div>
+        <div class="form-group full" style="align-items:flex-start;">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="testCfgInstapaper()" id="cfgInstapaperTestBtn">Test Instapaper</button>
+          <div class="form-help" id="cfgInstapaperTestResult" role="status">Test saved or unsaved credentials against Instapaper.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Filters -->
+    <div class="card">
+      <h2>Filters</h2>
+      <div class="form-grid">
+        <div class="form-group full">
+          <label>Tags (comma-separated)</label>
+          <input type="text" id="cfg-filters-tags" placeholder="e.g. pod, tech">
+        </div>
+      </div>
+    </div>
+
+    <!-- Translation -->
+    <div class="card">
+      <h2>Translation</h2>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>API Base URL</label>
+          <input type="url" id="cfg-translation-api_base">
+        </div>
+        <div class="form-group">
+          <label>API Key</label>
+          <input type="password" id="cfg-translation-api_key">
+        </div>
+        <div class="form-group">
+          <label>Model</label>
+          <input type="text" id="cfg-translation-model">
+        </div>
+        <div class="form-group">
+          <label>Target Language</label>
+          <input type="text" id="cfg-translation-target_language">
+        </div>
+        <div class="form-group full">
+          <label>Title Prompt</label>
+          <textarea id="cfg-translation-title_prompt" rows="3"></textarea>
+        </div>
+        <div class="form-group full">
+          <label>Text Prompt</label>
+          <textarea id="cfg-translation-text_prompt" rows="5"></textarea>
+          <div class="form-help">Use <code>{{target_language}}</code> to insert the selected target language.</div>
+        </div>
+        <div class="form-group full" style="align-items:flex-start;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="testCfgTranslation()" id="cfgTranslationTestBtn">Test Translation</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="resetTranslationPrompts()">Reset prompts to default</button>
+          </div>
+          <div class="form-help" id="cfgTranslationTestResult" role="status">Use any OpenAI-compatible chat completions API.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TTS -->
+    <div class="card" id="tts-settings">
+      <h2>Text-to-Speech</h2>
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="cfg-tts-provider">Provider</label>
+          <select id="cfg-tts-provider" onchange="updateTtsFields()">
+            <option value="edge-tts">Edge TTS (default)</option>
+            <option value="openai">OpenAI / compatible</option>
+          </select>
+        </div>
+        <div class="form-group full"><div class="form-help">Changes apply from the next run. Existing episodes keep their audio. Voices are AI-generated.</div></div>
+      </div>
+      <div class="form-grid" id="tts-edge-fields">
+        <div class="form-group">
+          <label for="cfg-tts-voice">Edge Voice</label>
+          <input type="text" id="cfg-tts-voice" placeholder="sv-SE-SofieNeural">
+        </div>
+        <div class="form-group">
+          <label for="cfg-tts-rate">Rate</label>
+          <input type="text" id="cfg-tts-rate" placeholder="+0%">
+        </div>
+        <div class="form-group">
+          <label for="cfg-tts-pitch">Pitch</label>
+          <input type="text" id="cfg-tts-pitch" placeholder="+0Hz">
+        </div>
+      </div>
+      <div class="form-grid" id="tts-openai-fields" style="display:none">
+        <div class="form-group">
+          <label for="cfg-tts-openai-api_mode">API Mode</label>
+          <select id="cfg-tts-openai-api_mode" onchange="changeTtsApiMode()">
+            <option value="audio-chat">Audio Chat Completions (OpenAI)</option>
+            <option value="speech">Speech API (compatible services)</option>
+            <option value="realtime">Realtime (OpenAI / compatible WebSocket)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="cfg-tts-openai-api_base">TTS API Base URL</label>
+          <input type="url" id="cfg-tts-openai-api_base" placeholder="https://api.openai.com/v1">
+        </div>
+        <div class="form-group full">
+          <label for="cfg-tts-openai-api_key">TTS API Key</label>
+          <input type="password" id="cfg-tts-openai-api_key" autocomplete="off">
+          <div class="form-help">Separate from translation. Leave empty for local services that do not require authentication.</div>
+        </div>
+        <div class="form-group">
+          <label for="cfg-tts-openai-model">TTS Model</label>
+          <div class="tts-model-picker">
+            <input type="text" id="cfg-tts-openai-model" list="tts-model-suggestions" placeholder="gpt-audio-1.5">
+            <button type="button" class="btn btn-ghost btn-sm" id="tts-fetch-models-btn" onclick="fetchTtsModels()">Fetch models</button>
+          </div>
+          <datalist id="tts-model-suggestions"><option value="gpt-audio-1.5"></option><option value="gpt-realtime-2.1-mini"></option></datalist>
+          <div id="tts-models-status" role="status" aria-live="polite" class="form-help">Fetch models from your service, or enter a name.</div>
+          <div class="form-help" id="tts-mode-help"></div>
+        </div>
+        <div class="form-group">
+          <label for="cfg-tts-openai-voice">TTS Voice</label>
+          <input type="text" id="cfg-tts-openai-voice" list="tts-voice-suggestions" placeholder="alloy">
+          <datalist id="tts-voice-suggestions"></datalist>
+          <div class="form-help" id="tts-voice-help">OpenAI voice suggestions. You can also enter your service's own voice name.</div>
+        </div>
+        <div class="form-group" id="tts-speed-field">
+          <label for="cfg-tts-openai-speed">Speaking Speed</label>
+          <input type="number" id="cfg-tts-openai-speed" min="0.25" max="4" step="0.05">
+          <div class="form-help" id="tts-speed-help"></div>
+        </div>
+        <div class="form-group full">
+          <label for="cfg-tts-openai-instructions">Voice Instructions (optional)</label>
+          <textarea id="cfg-tts-openai-instructions" rows="3" maxlength="4096" placeholder="Read calmly and clearly."></textarea>
+          <div class="form-help">Describe delivery and tone. Speech API services must support instructions when provided.</div>
+        </div>
+        <div class="form-group full"><div class="form-help" id="tts-narration-help">The model controls natural spoken delivery. Audio Chat and Realtime accept generated audio without comparing its transcript to the article.</div></div>
+      </div>
+      <div class="form-grid" style="margin-top:16px">
+        <div class="form-group full">
+          <label for="tts-preview-text">Voice Preview Text</label>
+          <textarea id="tts-preview-text" rows="2" maxlength="500" aria-describedby="tts-preview-help">Det här är ett röstprov från Instapod.</textarea>
+          <div class="form-help" id="tts-preview-help">Tests the current connection, model, and voice by generating a short audio sample, including unsaved settings. API usage may be billed. No episode is created.</div>
+        </div>
+        <div class="form-group full" id="tts-connection-check">
+          <button type="button" class="btn btn-ghost btn-sm" id="tts-preview-btn" onclick="previewTts()">Test connection &amp; voice</button>
+          <div id="tts-preview-status" role="status" aria-live="polite" aria-atomic="true" class="tts-check" data-state="untested">Not tested.</div>
+          <audio id="tts-preview-audio" controls style="display:none;width:100%;margin-top:8px" aria-label="Generated voice preview"></audio>
+        </div>
+      </div>
+    </div>
+
+    <!-- Spotify Upload -->
+    <div class="card spotify-card">
+      <div class="spotify-heading">
+        <svg class="spotify-mark" viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="20" fill="#1ed760"/>
+          <g fill="none" stroke="#10131a" stroke-linecap="round">
+            <path d="M8 14Q21 10 32.5 16.4" stroke-width="3.3"/>
+            <path d="M9.6 20Q20 16.5 30 22.2" stroke-width="2.8"/>
+            <path d="M11 25.8Q20.2 23 28 27.5" stroke-width="2.4"/>
+          </g>
+        </svg>
+        <div id="spotifyStatus">
+          <h2>Spotify Upload</h2>
+          <div id="spotifyStatusMain" role="status">Checking…</div>
+        </div>
+        <button type="button" class="spotify-primary" onclick="startSpotifyAuth()" id="spotifyAuthBtn" hidden>Authenticate</button>
+        <details class="spotify-options" id="spotifyOptions">
+          <summary aria-label="More Spotify options" title="More Spotify options">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/>
+            </svg>
+          </summary>
+          <div>
+            <button type="button" onclick="loadSpotifyStatus(); loadSpotifyCapacity()" id="spotifyRefreshBtn">Refresh status</button>
+            <button type="button" onclick="startSpotifyAuth()" id="spotifyReconnectBtn" hidden>Reconnect Spotify</button>
+            <button type="button" onclick="installSpotify()" id="spotifyReinstallBtn" hidden>Reinstall CLI</button>
+          </div>
+        </details>
+      </div>
+      <div id="spotifyStatusDetail" role="status"></div>
+      <div class="auth-panel" id="spotifyAuthPanel">
+        <a target="_blank" rel="noreferrer" id="spotifyAuthUrl">Open Spotify login ↗</a>
+        <div class="form-group">
+          <label for="spotifyRedirectUrl">Redirect URL</label>
+          <textarea id="spotifyRedirectUrl" rows="2" placeholder="Paste the redirect URL here"></textarea>
+        </div>
+        <div>
+          <button type="button" onclick="cancelSpotifyAuth()">Cancel</button>
+          <button type="button" class="spotify-primary" onclick="completeSpotifyAuth()" id="spotifyCompleteAuthBtn">Complete Auth</button>
+        </div>
+      </div>
+      <div class="spotify-release">
+        <div class="spotify-cli">
+          <a href="https://github.com/spotify/save-to-spotify/releases" target="_blank" rel="noopener noreferrer"
+            aria-label="Save to Spotify · GitHub releases" title="GitHub releases" aria-describedby="spotifyReleaseStatus">
+            Save to Spotify
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 12 12 4M4.5 4H12v7.5"/>
+            </svg>
+          </a>
+          <span class="spotify-version" id="spotifyReleaseStatus" role="status"><span id="spotifyVersion"></span><span id="spotifyVersionDetail"></span></span>
+        </div>
+        <div class="spotify-actions">
+          <button type="button" onclick="loadSpotifyStatus(true)" id="spotifyCheckBtn" disabled>Check for updates</button>
+          <button type="button" class="spotify-primary" onclick="installSpotify()" id="spotifyInstallBtn" hidden>Install CLI</button>
+        </div>
+      </div>
+      <div class="form-grid" style="margin-top:10px">
+        <label class="spotify-switch" style="grid-column:1/-1">
+          Upload new episodes to Spotify
+          <input type="checkbox" id="cfg-spotify-enabled" role="switch">
+        </label>
+        <div class="form-group">
+          <label for="cfg-spotify-show_id">Show ID or URI</label>
+          <input type="text" id="cfg-spotify-show_id" placeholder="spotify:show:...">
+        </div>
+        <div class="form-group">
+          <label for="cfg-spotify-new_show">New show title</label>
+          <input type="text" id="cfg-spotify-new_show" placeholder="Mina Artiklar">
+        </div>
+        <div class="form-group">
+          <label for="cfg-spotify-language">Language</label>
+          <input type="text" id="cfg-spotify-language" placeholder="sv">
+        </div>
+        <div class="form-group">
+          <label for="cfg-spotify-summary">Summary template</label>
+          <input type="text" id="cfg-spotify-summary" placeholder="Artikel från {{source}}">
+          <div class="form-help">Available placeholders: <code>{{title}}</code>, <code>{{source}}</code>.</div>
+        </div>
+        <div class="spotify-limit">
+          <div class="form-group">
+            <label for="cfg-spotify-episode_limit">Episode limit per show</label>
+            <select id="cfg-spotify-episode_limit" {{spotifyLimitDisabled}}>
+              <option value="30">Free · 30 episodes</option>
+              <option value="60">Premium · 60 episodes</option>
+            </select>
+            <div class="form-help">{{spotifyLimitHelp}}</div>
+          </div>
+          <div>
+            <label class="spotify-switch">
+              <input type="checkbox" id="cfg-spotify-auto_delete_oldest" role="switch" aria-describedby="spotifyModeHelp" onchange="updateSpotifyModeHelp()" {{spotifyAutoDeleteDisabled}}>
+              Auto-delete the oldest episode
+            </label>
+            <div class="form-help" id="spotifyModeHelp"></div>
+          </div>
+        </div>
+        <details class="spotify-advanced">
+          <summary>Advanced settings
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 6 4.5 4.5L12.5 6"/></svg>
+          </summary>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="cfg-spotify-cli_path">CLI path</label>
+              <input type="text" id="cfg-spotify-cli_path" placeholder="save-to-spotify" aria-describedby="spotifyCliPathHint">
+              <span id="spotifyCliPathHint"></span>
+            </div>
+            <div class="form-group">
+              <label for="cfg-spotify-image_path">Cover image path</label>
+              <input type="text" id="cfg-spotify-image_path" placeholder="/data/cover.png">
+            </div>
+            <label class="spotify-switch">Wait until ready
+              <input type="checkbox" role="switch" id="cfg-spotify-wait_for_ready">
+            </label>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <!-- Schedule -->
+    <div class="card">
+      <h2>Schedule</h2>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Run Frequency</label>
+          <select id="cfg-schedule-preset" onchange="onSchedulePresetChange()">
+            <option value="*/5 * * * *">Every 5 minutes</option>
+            <option value="*/15 * * * *">Every 15 minutes</option>
+            <option value="*/30 * * * *">Every 30 minutes</option>
+            <option value="0 * * * *">Every hour</option>
+            <option value="0 */6 * * *">Every 6 hours</option>
+            <option value="daily">Daily (choose time)</option>
+            <option value="custom">Custom cron</option>
+          </select>
+        </div>
+        <div class="form-group" id="cfg-schedule-daily-group" style="display:none;">
+          <label>Daily Time</label>
+          <input type="time" id="cfg-schedule-daily-time" value="08:00" onchange="onSchedulePresetChange()">
+        </div>
+        <div class="form-group full">
+          <label>Cron Expression (Advanced)</label>
+          <input type="text" id="cfg-schedule-cron" placeholder="*/30 * * * *" oninput="onScheduleCronInput()">
+          <div class="form-help" id="cfg-schedule-help">Choose a frequency above, or use custom cron.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Server & Feed -->
+    <div class="card">
+      <h2>Server &amp; Feed</h2>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Port</label>
+          <input type="number" id="cfg-server-port">
+        </div>
+        <div class="form-group">
+          <label>Base URL</label>
+          <input type="url" id="cfg-server-base_url" oninput="updateFeedAccessPreview()">
+        </div>
+        <div class="form-group">
+          <label>Feed Title</label>
+          <input type="text" id="cfg-feed-title">
+        </div>
+        <div class="form-group">
+          <label>Feed Author</label>
+          <input type="text" id="cfg-feed-author">
+        </div>
+        <div class="form-group full">
+          <label>Feed Description</label>
+          <input type="text" id="cfg-feed-description">
+        </div>
+        <div class="form-group">
+          <label>Language</label>
+          <input type="text" id="cfg-feed-language" placeholder="sv">
+        </div>
+        <div class="form-group">
+          <label>Image URL</label>
+          <input type="url" id="cfg-feed-image" placeholder="https://...">
+        </div>
+      </div>
+    </div>
+
+    <!-- Admin / Access Control -->
+    <div class="card">
+      <h2>Access Control &amp; Security</h2>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Admin Interface Password</label>
+          <input type="password" id="cfg-admin-password" autocomplete="new-password">
+          <div class="form-help">Keep the masked value to leave the password unchanged, or replace it to change admin access.</div>
+        </div>
+        <div class="form-group full" style="align-items:flex-start;">
+          <label class="checkbox-row">
+            <input type="checkbox" id="cfg-feed-access-enabled" onchange="updateFeedAccessPreview()">
+            Require token for feed and audio URLs
+          </label>
+          <div class="form-help">When enabled, feed and audio are served from /&lt;token&gt;/feed and /&lt;token&gt;/audio/...</div>
+        </div>
+        <div class="form-group full">
+          <label>Feed Token</label>
+          <div class="field-with-action">
+            <input type="text" id="cfg-feed-access-token" oninput="updateFeedAccessPreview()" autocomplete="off" spellcheck="false">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="generateFeedAccessToken()">Generate new token</button>
+          </div>
+          <div class="form-help">Use 16-128 URL-safe characters: letters, numbers, hyphen, or underscore.</div>
+        </div>
+        <div class="form-group full">
+          <label>Feed URL Preview</label>
+          <div class="field-with-action">
+            <input type="text" id="cfg-feed-access-preview" readonly>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="copyFeedUrl()">Copy feed URL</button>
+          </div>
+        </div>
+        <div class="form-group full">
+          <label>Allowed CIDRs (one per line)</label>
+          <textarea id="cfg-admin-cidrs" rows="4" style="resize:vertical;width:100%;" placeholder="10.0.0.0/8&#10;172.16.0.0/12&#10;192.168.0.0/16&#10;127.0.0.0/8"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:8px; margin-bottom:20px;">
+      <button class="btn btn-ghost" onclick="loadConfig()">Discard</button>
+      <button class="btn btn-primary" onclick="saveConfigForm()" id="saveBtn">Save Configuration</button>
+    </div>
+  </div>
+</div>
+
+<dialog id="spotifyReview" aria-labelledby="spotifyReviewHeading" aria-describedby="spotifyReviewText">
+  <h2 id="spotifyReviewHeading">Delete an episode from Spotify?</h2>
+  <p id="spotifyReviewText"></p>
+  <div class="form-help">The original MP3 and RSS entry will stay in Instapod.</div>
+  <form method="dialog">
+    <button class="btn btn-ghost" value="cancel" autofocus>Cancel</button>
+    <button class="btn btn-danger" value="delete">Delete &amp; upload</button>
+  </form>
+</dialog>
+<div class="toast" id="toast"></div>
+
+<script>const ADMIN_DEFAULTS = {{adminDefaults}};</script>
+<script src="/admin/assets/admin.js"></script>
+</body>
+</html>

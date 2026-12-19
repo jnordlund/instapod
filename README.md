@@ -299,6 +299,8 @@ onboarding.ts     → Setup readiness and runnable-config checks
 spotify.ts        → save-to-spotify install/auth/upload wrapper
 tts.ts            → Spawns TTS in child process
 tts-worker.ts     → Edge TTS synthesis (runs isolated)
+admin.ts          → Authenticated admin API routes
+admin-ui/         → HTML, CSS and browser JavaScript
 translator.ts     → OpenAI-compatible translation with retry
 feed.ts           → RSS/iTunes XML generation
 state.ts          → Atomic JSON updates shared by the server and worker
