@@ -154,7 +154,7 @@ https://<your-domain>/<token>/feed
 
 Audio enclosures will use the same tokenized prefix.
 
-New episodes appear automatically as Instapod processes tagged articles.
+New episodes appear automatically as Instapod processes tagged articles. Each RSS enclosure lists its MP3 size in bytes. Episodes with missing or empty audio stay in the library and are omitted from RSS until the file is restored. The server generates RSS on request. Older `feed.xml` files are no longer updated and may contain private feed URLs.
 
 ## Configuration
 

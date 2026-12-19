@@ -1,25 +1,54 @@
+import { lstat } from "node:fs/promises";
+import { join } from "node:path";
 import type { AppConfig, ProcessedBookmark } from "./types.js";
+import { isAudioFilename } from "./audio.js";
 import { getAudioUrl, getFeedUrl } from "./feed-access.js";
+
+// Check the published files, including legacy episodes, without reading MP3 contents.
+// Bound pending filesystem work even when a feed has thousands of episodes.
+const STAT_BATCH_SIZE = 16;
+
+async function getEnclosures(audioDir: string, episodes: ProcessedBookmark[]) {
+    const enclosures: { episode: ProcessedBookmark; length: number }[] = [];
+    for (let i = 0; i < episodes.length; i += STAT_BATCH_SIZE) {
+        const batch = episodes.slice(i, i + STAT_BATCH_SIZE);
+        const results = await Promise.all(batch.map(async episode => {
+            // Only advertise filenames accepted by the audio route.
+            if (!isAudioFilename(episode.filename)) return;
+            try {
+                const file = await lstat(join(audioDir, episode.filename));
+                if (file.isFile() && file.size > 0) return { episode, length: file.size };
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            }
+        }));
+        for (const result of results) {
+            if (result) enclosures.push(result);
+        }
+    }
+    return enclosures;
+}
 
 /**
  * Generate a valid RSS 2.0 podcast feed XML with iTunes namespace.
  */
-export function generateFeed(
+export async function generateFeed(
     config: AppConfig,
     episodes: ProcessedBookmark[]
-): string {
+): Promise<string> {
     const baseUrl = config.server.base_url.replace(/\/$/, "");
     const feedUrl = getFeedUrl(config);
 
-    const items = episodes
-        .map((ep) => {
+    const enclosures = await getEnclosures(join(config.data_dir, "audio"), episodes);
+    const items = enclosures
+        .map(({ episode: ep, length }) => {
             const audioUrl = getAudioUrl(config, ep.filename);
             const durationFormatted = formatDuration(ep.duration);
 
             return `    <item>
       <title>${escapeXml(ep.title)}</title>
       <description>${escapeXml(`Artikel från ${ep.source}`)}</description>
-      <enclosure url="${escapeXml(audioUrl)}" type="audio/mpeg" />
+      <enclosure url="${escapeXml(audioUrl)}" length="${length}" type="audio/mpeg" />
       <guid isPermaLink="false">${escapeXml(ep.bookmarkId)}</guid>
       <pubDate>${new Date(ep.pubDate).toUTCString()}</pubDate>
       <itunes:author>${escapeXml(config.feed.author)}</itunes:author>

@@ -1,6 +1,6 @@
 import express from "express";
 import { join, resolve } from "node:path";
-import { writeFileSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import type { AppConfig } from "./types.js";
 import { StateManager } from "./state.js";
 import { generateFeed } from "./feed.js";
@@ -19,7 +19,6 @@ export function createServer(
     const app = express();
     app.set("trust proxy", config.server.trusted_proxies ?? false);
     const audioDir = resolve(join(config.data_dir, "audio"));
-    const feedPath = join(config.data_dir, "feed.xml");
 
     // Ensure audio directory exists
     mkdirSync(audioDir, { recursive: true });
@@ -44,13 +43,10 @@ export function createServer(
         res.status(204).end();
     });
 
-    function sendFeed(res: express.Response): void {
+    async function sendFeed(res: express.Response): Promise<void> {
         try {
             const episodes = state.getProcessedBookmarks();
-            const feedXml = generateFeed(currentConfig, episodes);
-
-            // Also persist to disk
-            writeFileSync(feedPath, feedXml, "utf-8");
+            const feedXml = await generateFeed(currentConfig, episodes);
 
             res.set("Content-Type", "application/rss+xml; charset=utf-8");
             res.send(feedXml);

@@ -7,6 +7,9 @@ import type {
 } from "./types.js";
 
 const BASE_URL = "https://www.instapaper.com";
+const AUTH_URL = `${BASE_URL}/api/1/oauth/access_token`;
+const AUTH_TIMEOUT_MS = 15_000;
+const API_TIMEOUT_MS = 30_000;
 
 export class InstapaperClient {
     private oauth: OAuth;
@@ -34,33 +37,11 @@ export class InstapaperClient {
     async authenticate(): Promise<void> {
         if (this.token) return;
 
-        const url = `${BASE_URL}/api/1/oauth/access_token`;
-        const data = {
+        const responseText = await this.post(AUTH_URL, {
             x_auth_username: this.config.username,
             x_auth_password: this.config.password,
             x_auth_mode: "client_auth",
-        };
-        const requestData = { url, method: "POST" as const, data };
-        const headers = this.oauth.toHeader(this.oauth.authorize(requestData));
-
-        const body = new URLSearchParams(data);
-
-        const response = await fetch(url, {
-            method: "POST",
-            headers: {
-                ...headers,
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
-            body: body.toString(),
-        });
-
-        if (!response.ok) {
-            const text = await response.text();
-            console.error(`[instapaper] Auth failed (${response.status}):`, text);
-            throw new Error("Instapaper authentication failed");
-        }
-
-        const responseText = await response.text();
+        }, response => response.text());
         const params = new URLSearchParams(responseText);
 
         this.token = {
@@ -87,10 +68,7 @@ export class InstapaperClient {
             params.tag = options.tag;
         }
 
-        const response = await this.authedRequest(url, params);
-        const data = (await response.json()) as Array<
-            InstapaperBookmark & { type?: string }
-        >;
+        const data = await this.post<InstapaperBookmark[]>(url, params, response => response.json());
 
         // The API returns a mix of types; filter to bookmarks only
         return data.filter((item) => item.type === "bookmark");
@@ -103,8 +81,7 @@ export class InstapaperClient {
         await this.authenticate();
 
         const url = `${BASE_URL}/api/1/bookmarks/get_text`;
-        const response = await this.authedRequest(url, { bookmark_id: bookmarkId });
-        return response.text();
+        return this.post(url, { bookmark_id: bookmarkId }, response => response.text());
     }
 
     /**
@@ -114,16 +91,14 @@ export class InstapaperClient {
         await this.authenticate();
 
         const url = `${BASE_URL}/api/1/folders/list`;
-        const response = await this.authedRequest(url);
-        return response.json() as Promise<
-            Array<{ folder_id: number; title: string }>
-        >;
+        return this.post(url, undefined, response => response.json());
     }
 
-    private async authedRequest(
+    private async post<T>(
         url: string,
-        params?: Record<string, string>
-    ): Promise<Response> {
+        params: Record<string, string> | undefined,
+        read: (response: Response) => Promise<T>
+    ): Promise<T> {
         const requestData = {
             url,
             method: "POST" as const,
@@ -139,21 +114,32 @@ export class InstapaperClient {
 
         const body = params ? new URLSearchParams(params).toString() : undefined;
 
-        const response = await fetch(url, {
-            method: "POST",
-            headers: {
-                ...headers,
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
-            body,
-        });
-
-        if (!response.ok) {
-            const text = await response.text();
-            console.error(`[instapaper] API error (${response.status}):`, text);
-            throw new Error(`Instapaper API request failed (${response.status})`);
+        const authenticating = url === AUTH_URL;
+        const timeout = AbortSignal.timeout(authenticating ? AUTH_TIMEOUT_MS : API_TIMEOUT_MS);
+        try {
+            const response = await fetch(url, {
+                method: "POST",
+                headers: {
+                    ...headers,
+                    "Content-Type": "application/x-www-form-urlencoded",
+                },
+                body,
+                signal: timeout,
+            });
+            if (!response.ok) {
+                await response.body?.cancel();
+                throw new Error(authenticating
+                    ? "Instapaper authentication failed"
+                    : `Instapaper API request failed (${response.status})`);
+            }
+            // Keep the deadline and error handling active through the entire body read.
+            return await read(response);
+        } catch (error) {
+            if (timeout.aborted) {
+                const operation = authenticating ? "authentication" : "API request";
+                throw new Error(`Instapaper ${operation} timed out`);
+            }
+            throw error;
         }
-
-        return response;
     }
 }
