@@ -80,4 +80,17 @@ export class StateManager {
         }
         return false;
     }
+
+    updateProcessedTitle(bookmarkId: string, title: string): ProcessedBookmark | null {
+        this.state = this.load();
+        const bookmark = this.state.processedBookmarks[bookmarkId];
+        if (!bookmark) {
+            return null;
+        }
+
+        const updated = { ...bookmark, title };
+        this.state.processedBookmarks[bookmarkId] = updated;
+        this.save();
+        return updated;
+    }
 }

@@ -86,6 +86,26 @@ describe("StateManager", () => {
         expect(episodes[1].title).toBe("Old");
     });
 
+    it("updates a processed bookmark title", () => {
+        const state = createManager();
+
+        state.addProcessed({
+            bookmarkId: "123",
+            title: "Original",
+            source: "example.com",
+            filename: "123-original.mp3",
+            duration: 60,
+            pubDate: "2026-01-15T10:00:00Z",
+        });
+
+        const updated = state.updateProcessedTitle("123", "Edited title");
+        expect(updated?.title).toBe("Edited title");
+
+        const persisted = new StateManager(tempDir);
+        expect(persisted.getProcessedBookmarks()[0].title).toBe("Edited title");
+        expect(state.updateProcessedTitle("missing", "Nope")).toBeNull();
+    });
+
     it("updates lastRun timestamp", () => {
         const state = createManager();
         expect(state.getLastRun()).toBeNull();
