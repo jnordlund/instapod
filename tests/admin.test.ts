@@ -273,6 +273,89 @@ describe("admin trigger", () => {
         expect(body.onboarding.runnable).toBe(false);
         expect(triggered).toBe(false);
     });
+
+    it("updates episode titles from the admin API", async () => {
+        const dataDir = mkdtempSync(join(tmpdir(), "instapod-admin-episodes-test-"));
+        tempDirs.push(dataDir);
+        const config = makeConfig();
+        config.data_dir = dataDir;
+        const state = new StateManager(dataDir);
+        state.addProcessed({
+            bookmarkId: "123",
+            title: "Original title",
+            source: "example.com",
+            filename: "123-original.mp3",
+            duration: 60,
+            pubDate: "2026-01-15T10:00:00Z",
+        });
+
+        const app = createServer(
+            config,
+            state,
+            new ImportRunner()
+        );
+        const server = app.listen(0);
+        servers.push(server);
+        await new Promise<void>((resolve) => server.once("listening", resolve));
+        const address = server.address();
+        if (!address || typeof address === "string") {
+            throw new Error("Expected TCP test server address");
+        }
+        const baseUrl = `http://127.0.0.1:${address.port}`;
+
+        const login = await fetch(`${baseUrl}/api/admin/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password: "secret" }),
+        });
+        const cookie = login.headers.get("set-cookie")?.split(";")[0] ?? "";
+
+        const adminPage = await fetch(`${baseUrl}/admin`, {
+            headers: { Cookie: cookie },
+        });
+        const adminHtml = await adminPage.text();
+        const renderedScript = adminHtml.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+        expect(adminPage.status).toBe(200);
+        expect(renderedScript).toBeTruthy();
+        expect(() => new Function(renderedScript ?? "")).not.toThrow();
+        expect(adminHtml).toContain('role="tablist"');
+        expect(adminHtml).toContain("saveEpisodeTitle");
+        expect(adminHtml).not.toContain('value="${escapeHtml(ep.title)}"');
+
+        const update = await fetch(`${baseUrl}/api/episodes/123`, {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/json",
+                Cookie: cookie,
+            },
+            body: JSON.stringify({ title: ' "Quoted" title ' }),
+        });
+        const body = await update.json();
+
+        expect(update.status).toBe(200);
+        expect(body.episode.title).toBe('"Quoted" title');
+        expect(state.getProcessedBookmarks()[0].title).toBe('"Quoted" title');
+
+        const invalid = await fetch(`${baseUrl}/api/episodes/123`, {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/json",
+                Cookie: cookie,
+            },
+            body: JSON.stringify({ title: " " }),
+        });
+        expect(invalid.status).toBe(400);
+
+        const missing = await fetch(`${baseUrl}/api/episodes/missing`, {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/json",
+                Cookie: cookie,
+            },
+            body: JSON.stringify({ title: "Other" }),
+        });
+        expect(missing.status).toBe(404);
+    });
 });
 
 describe("feed access routes", () => {
