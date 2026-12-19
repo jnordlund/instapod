@@ -6,7 +6,7 @@ import { ENV_OVERRIDES } from "./config.js";
 import { addLog } from "./logs.js";
 import { resolveNodeScriptCommand } from "./node-script.js";
 import { enqueueWork, isWorkPending } from "./work-queue.js";
-
+import type { ImportRequest } from "./types.js";
 import type { StateManager } from "./state.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -41,10 +41,10 @@ function buildChildEnv(): Record<string, string | undefined> {
  * Spawn the pipeline as a separate Node process.
  * This keeps all heavy work (translation, TTS) out of the main Express process.
  */
-function spawnPipeline(): Promise<void> {
+function spawnPipeline(request: ImportRequest): Promise<void | "partial"> {
     return new Promise((resolve, reject) => {
         const { command, args } = resolveNodeScriptCommand(__dirname, "pipeline-runner.js");
-        const child = spawn(command, args, {
+        const child = spawn(command, [...args, JSON.stringify(request)], {
             stdio: ["ignore", "pipe", "pipe"],      // capture child logs for admin log view
             env: buildChildEnv(),
         });
@@ -105,6 +105,8 @@ function spawnPipeline(): Promise<void> {
         child.on("close", (code) => {
             if (code === 0) {
                 resolve();
+            } else if (code === 2) {
+                resolve("partial");
             } else {
                 reject(new Error(`Pipeline exited with code ${code}`));
             }
@@ -128,24 +130,27 @@ export function startScheduler(
             return;
         }
 
-        await imports.start();
+        await imports.start({ kind: "scheduled" });
     });
 
     return task;
 }
 
-type ImportStatus = "idle" | "queued" | "running" | "completed" | "failed";
+type ImportStatus = "idle" | "queued" | "running" | "completed" | "partial" | "failed";
 
 export class ImportRunner {
     private currentStatus: ImportStatus = "idle";
 
-    constructor(private readonly run: () => Promise<void> = spawnPipeline, private readonly state?: StateManager) {}
+    constructor(
+        private readonly run: (request: ImportRequest) => Promise<void | "partial"> = spawnPipeline,
+        private readonly state?: StateManager,
+    ) {}
 
     get status(): ImportStatus {
         return this.currentStatus;
     }
 
-    start(): Promise<void> | null {
+    start(request: ImportRequest = { kind: "manual" }): Promise<void> | null {
         if (this.status === "queued" || this.status === "running") return null;
 
         this.currentStatus = "queued";
@@ -153,9 +158,9 @@ export class ImportRunner {
             this.currentStatus = "running";
             console.log("[import] Pipeline started");
             try {
-                await this.run();
-                this.currentStatus = "completed";
-                console.log("[import] Pipeline completed");
+                const outcome = await this.run(request);
+                this.currentStatus = outcome === "partial" ? "partial" : "completed";
+                console.log(`[import] Pipeline ${this.currentStatus}`);
             } catch (err) {
                 this.currentStatus = "failed";
                 console.error("[import] Pipeline failed:", err);

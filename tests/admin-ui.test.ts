@@ -65,7 +65,10 @@ describe("admin UI", () => {
         const cssPath = html.match(/<link rel="stylesheet" href="(\/admin\/[^"]+)">/)?.[1];
         const scriptPath = html.match(/<script src="(\/admin\/[^"]+)"><\/script>/)?.[1];
         if (!cssPath || !scriptPath) throw new Error("Missing admin stylesheet or browser script");
-        for (const path of [cssPath, scriptPath]) {
+        expect(html).toContain('id="tab-imports"');
+        expect(html).toContain('/admin/assets/imports.js');
+        expect(html).toContain('/admin/assets/imports.css');
+        for (const path of [cssPath, scriptPath, "/admin/assets/imports.js", "/admin/assets/imports.css"]) {
             expect((await fetch(base + path)).status).toBe(401);
         }
         const template = await fetch(base + "/admin/assets/index.html", { headers: { Cookie: cookie } });
@@ -83,7 +86,9 @@ describe("admin UI", () => {
             DEFAULT_TITLE_PROMPT: DEFAULT_TITLE_PROMPT_TEMPLATE,
             DEFAULT_TEXT_PROMPT: DEFAULT_TEXT_PROMPT_TEMPLATE,
         });
-        expect(() => new Script(bootstrap + "\n" + js)).not.toThrow();
+        const history = await get("/admin/assets/imports.js", /javascript/);
+        await get("/admin/assets/imports.css", /^text\/css/);
+        expect(() => new Script(bootstrap + "\n" + js + "\n" + history)).not.toThrow();
         expect(js).toContain("saveEpisodeTitle");
         expect(js).not.toContain('value="${escapeHtml(ep.title)}"');
     });

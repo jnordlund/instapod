@@ -162,8 +162,35 @@ export interface SpotifyUploadState {
     error?: string;
 }
 
+export type ImportRequest =
+    | { kind: "startup" | "scheduled" | "manual" }
+    | { kind: "retry"; runId: string };
+
+export type ImportStage = "fetch" | "parse" | "translate" | "narrate" | "save" | "spotify" | "approval";
+
+export interface ImportIssue {
+    bookmarkId: string;
+    title: string;
+    originalUrl?: string;
+    stage: ImportStage;
+}
+
+export interface ImportRun {
+    id: string;
+    kind: ImportRequest["kind"];
+    startedAt: string;
+    finishedAt: string;
+    status: "completed" | "partial" | "failed";
+    found: number;
+    imported: number;
+    failed: number;
+    issues: ImportIssue[];
+    problem?: string;
+}
+
 export interface AppState {
     processedBookmarks: Record<string, ProcessedBookmark>;
+    importHistory?: ImportRun[];
     lastRun: string | null; // ISO 8601
 }
 

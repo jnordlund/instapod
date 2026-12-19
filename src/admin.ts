@@ -1,12 +1,12 @@
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { unlinkSync, existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { AppConfig } from "./types.js";
+import type { AppConfig, ImportRequest } from "./types.js";
 import { isAudioFilename, sendAudio } from "./audio.js";
 import type { ImportRunner } from "./scheduler.js";
-import { StateManager } from "./state.js";
+import { StateManager, isRetryable } from "./state.js";
 import { SpotifyRetryError, SpotifyRetryManager, spotifyRetryIssue } from "./spotify-retry.js";
 import { getSpotifyCapacity } from "./spotify-capacity.js";
 import {
@@ -369,11 +369,9 @@ export function createAdminRouter(
 
   // ── API: Pipeline status ──
   router.get("/api/status", (_req, res) => {
-    const episodes = state.getProcessedBookmarks();
     res.set("Cache-Control", "no-store");
     res.json({
-      episodeCount: episodes.length,
-      lastRun: state.getLastRun(),
+      ...state.getImportStatus(),
       importStatus: imports.status,
     });
   });
@@ -492,8 +490,30 @@ export function createAdminRouter(
     res.json(result);
   });
 
-  // ── API: Trigger pipeline ──
-  router.post("/api/trigger", (_req, res) => {
+  // Only selection IDs cross the process boundary. The worker rechecks them against current state.
+  router.get("/api/imports", (_req, res) => {
+    const excluded = state.getExcludedIds();
+    const runs = state.getImportHistory().map(run => ({
+      ...run,
+      issues: run.issues.map(({ bookmarkId, title, stage }) => ({ bookmarkId, title, stage })),
+      retryable: run.issues.filter(issue => isRetryable(issue, excluded)).length,
+    }));
+    res.set("Cache-Control", "private, no-store").json({ runs });
+  });
+
+  router.post("/api/imports/:id/retry", (req, res) => {
+    const run = state.getImportHistory().find(run => run.id === req.params.id);
+    if (!run) return res.status(404).json({ error: "Import no longer in history." });
+    const excluded = state.getExcludedIds();
+    if (!run.issues.some(issue => isRetryable(issue, excluded))) {
+      return res.status(409).json({ error: "No failed articles remain to retry." });
+    }
+    startImport(res, { kind: "retry", runId: run.id });
+  });
+
+  router.post("/api/trigger", (_req, res) => startImport(res, { kind: "manual" }));
+
+  function startImport(res: Response, request: ImportRequest) {
     const episodes = state.getProcessedBookmarks();
     const onboarding = getOnboardingStatus(getConfig(), {
       episodeCount: episodes.length,
@@ -509,12 +529,13 @@ export function createAdminRouter(
       return;
     }
 
-    if (!imports.start()) {
+    if (!imports.start(request)) {
       res.status(409).json({ status: "busy", importStatus: imports.status, message: "An import is already queued or running" });
       return;
     }
-    res.json({ status: "started", importStatus: imports.status, message: "Pipeline run triggered" });
-  });
+    res.status(request.kind === "manual" ? 200 : 202)
+      .json({ status: "started", importStatus: imports.status, message: "Pipeline run triggered" });
+  }
 
   return router;
 }

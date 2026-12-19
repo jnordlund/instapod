@@ -1,7 +1,17 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { withStateLock } from "./state-lock.js";
-import type { AppState, ProcessedBookmark, SpotifyUploadState } from "./types.js";
+import type { AppState, ImportIssue, ImportRun, ProcessedBookmark, SpotifyUploadState } from "./types.js";
+
+const HISTORY_LIMIT = 25;
+
+export function isArticleFailure(issue: ImportIssue): boolean {
+    return issue.stage !== "spotify" && issue.stage !== "approval";
+}
+
+export function isRetryable(issue: ImportIssue, blocked: Set<string>): boolean {
+    return isArticleFailure(issue) && !blocked.has(issue.bookmarkId);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -15,15 +25,35 @@ function isSpotifyState(value: unknown): boolean {
             .every(key => value[key] === undefined || typeof value[key] === "string");
 }
 
+function isBookmark(value: unknown): value is Record<string, unknown> {
+    return isRecord(value) && typeof value.bookmarkId === "string"
+        && typeof value.title === "string" && typeof value.source === "string"
+        && (value.spotify === undefined || isSpotifyState(value.spotify));
+}
+
+function isImportRun(run: unknown): boolean {
+    return isRecord(run) && typeof run.id === "string"
+        && typeof run.kind === "string" && ["startup", "scheduled", "manual", "retry"].includes(run.kind)
+        && typeof run.status === "string" && ["completed", "partial", "failed"].includes(run.status)
+        && typeof run.startedAt === "string" && typeof run.finishedAt === "string"
+        && (run.problem === undefined || typeof run.problem === "string")
+        && [run.found, run.imported, run.failed].every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)
+        && Array.isArray(run.issues) && run.issues.every(issue => isRecord(issue)
+            && typeof issue.bookmarkId === "string" && typeof issue.title === "string"
+            && (issue.originalUrl === undefined || typeof issue.originalUrl === "string")
+            && typeof issue.stage === "string"
+            && ["fetch", "parse", "translate", "narrate", "save", "spotify", "approval"].includes(issue.stage));
+}
+
 function isAppState(value: unknown): value is AppState {
     return isRecord(value) && isRecord(value.processedBookmarks)
         && (value.lastRun === null || typeof value.lastRun === "string")
+        && (value.importHistory === undefined ||
+            (Array.isArray(value.importHistory) && value.importHistory.every(isImportRun)))
         && Object.entries(value.processedBookmarks).every(([id, episode]) =>
-            isRecord(episode) && episode.bookmarkId === id
-            && typeof episode.title === "string" && typeof episode.source === "string"
+            isBookmark(episode) && episode.bookmarkId === id
             && typeof episode.filename === "string" && Number.isFinite(episode.duration)
-            && typeof episode.pubDate === "string"
-            && (episode.spotify === undefined || isSpotifyState(episode.spotify)));
+            && typeof episode.pubDate === "string");
 }
 
 export class StateManager {
@@ -73,10 +103,34 @@ export class StateManager {
         return bookmarkId in this.load().processedBookmarks;
     }
 
+    getExcludedIds(): Set<string> {
+        const state = this.load();
+        return new Set(Object.keys(state.processedBookmarks));
+    }
+
     addProcessed(bookmark: ProcessedBookmark): void {
         this.mutate(state => {
             state.processedBookmarks[bookmark.bookmarkId] = bookmark;
-            state.lastRun = new Date().toISOString();
+        });
+    }
+
+    getImportHistory(): ImportRun[] {
+        return this.load().importHistory ?? [];
+    }
+
+    getImportStatus() {
+        const { processedBookmarks, lastRun, importHistory } = this.load();
+        return {
+            episodeCount: Object.keys(processedBookmarks).length,
+            lastRun,
+            lastImportId: importHistory?.[0]?.id,
+        };
+    }
+
+    recordImport(run: ImportRun): void {
+        this.mutate(state => {
+            state.importHistory = [run, ...(state.importHistory ?? [])].slice(0, HISTORY_LIMIT);
+            if (run.status === "completed") state.lastRun = run.finishedAt;
         });
     }
 

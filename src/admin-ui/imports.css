@@ -1,0 +1,38 @@
+#tab-imports { font-size: 0.88rem; overflow-wrap: anywhere; }
+#tab-imports :is(ul, ol) { list-style: none; }
+#tab-imports summary { cursor: pointer; color: var(--accent-text); font-weight: 500; }
+#tab-imports summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+#tab-imports .history-row { padding: 16px 0; border-top: 1px solid var(--border); }
+#tab-imports .history-row:last-child { padding-bottom: 0; }
+#tab-imports .history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#tab-imports .history-stats { color: var(--text2); margin-top: 4px; font-variant-numeric: tabular-nums; }
+#tab-imports .history-failed { color: var(--danger-text); background: var(--danger-soft); }
+#tab-imports .history-partial { color: var(--warning); background: var(--warning-soft); }
+#tab-imports .history-completed { color: var(--accent-text); background: var(--accent-soft); }
+#importHistory details, #importHistory button { margin-top: 10px; }
+#importHistory ul li { border-left: 2px solid var(--border-strong); padding-left: 12px; margin: 10px 0; }
+#importNotice:not(:empty) { margin: 6px 0 14px; }
+@media (max-width: 600px) {
+  #tab-imports .card { padding: 14px; }
+  #tab-imports .btn { min-height: 40px; }
+  .tabs { gap: 12px; justify-content: space-between; }
+  .status-bar:has(#spotifyCapacity[hidden]) .stat:last-child {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .status-bar:has(#spotifyCapacity[hidden]) .stat:last-child .label { display: none; }
+  .status-bar:has(#spotifyCapacity[hidden]) .import-status { margin-top: 0; }
+}
+@media (max-width: 374px) {
+  .tabs { gap: 5px; }
+  .tabs .tab { font-size: 0.75rem; padding-inline: 0; }
+}

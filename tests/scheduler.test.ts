@@ -9,6 +9,20 @@ vi.mock("node:child_process", () => ({ spawn: spawnMock }));
 afterEach(() => { vi.resetAllMocks(); });
 
 describe("pipeline and Spotify retry coordination", () => {
+    it("passes only the selected run to the child and reports a partial outcome", async () => {
+        const child = new EventEmitter();
+        spawnMock.mockReturnValue(child);
+        const imports = new ImportRunner();
+        const request = { kind: "retry", runId: "test-run" } as const;
+        const pipeline = imports.start(request);
+        await Promise.resolve();
+        const args = spawnMock.mock.calls[0][1] as string[];
+        expect(JSON.parse(args.at(-1)!)).toEqual(request);
+        child.emit("close", 2);
+        await pipeline;
+        expect(imports.status).toBe("partial");
+    });
+
     it("holds retries until a pipeline exits and skips overlapping pipeline triggers", async () => {
         const child = new EventEmitter();
         spawnMock.mockReturnValue(child);

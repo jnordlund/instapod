@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/admin/assets/admin.css">
+<link rel="stylesheet" href="/admin/assets/imports.css">
 </head>
 <body>
 <div class="container">
@@ -37,7 +38,7 @@
       <div class="form-help" id="spotifyCapacityNote"></div>
     </div>
     <div class="stat">
-      <div class="label">Last Run</div>
+      <div class="label">Last successful import</div>
       <div class="value" id="lastRun">—</div>
     </div>
     <div class="stat">
@@ -54,9 +55,18 @@
   <!-- Tabs -->
   <div class="tabs" role="tablist">
     <button type="button" class="tab active" onclick="switchTab('episodes')">Episodes</button>
+    <button type="button" class="tab" onclick="switchTab('imports')">Imports</button>
     <button type="button" class="tab" id="tabBtnSetup" onclick="switchTab('setup')" hidden>Setup</button>
     <button type="button" class="tab" onclick="switchTab('config')">Configuration</button>
     <button type="button" class="tab" onclick="switchTab('logs')">Logs</button>
+  </div>
+
+  <div class="tab-content" id="tab-imports">
+    <div id="importNotice" class="form-help" role="status"></div>
+    <section class="card" aria-labelledby="historyHeading">
+      <h2 id="historyHeading">Import history</h2>
+      <ol id="importHistory"></ol>
+    </section>
   </div>
 
   <!-- Setup tab -->
@@ -613,5 +623,6 @@
 
 <script>const ADMIN_DEFAULTS = {{adminDefaults}};</script>
 <script src="/admin/assets/admin.js"></script>
+<script src="/admin/assets/imports.js"></script>
 </body>
 </html>

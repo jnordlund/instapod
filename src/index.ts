@@ -65,7 +65,7 @@ async function main() {
     const runnableAtStartup = syncScheduler(config);
     if (runnableAtStartup) {
         console.log("[startup] Running initial pipeline...");
-        await imports.start();
+        await imports.start({ kind: "startup" });
     } else {
         console.log("[startup] Skipping initial pipeline until setup is complete");
     }

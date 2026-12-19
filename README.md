@@ -87,6 +87,13 @@ Open `http://localhost:8080/admin`, go to **Configuration → Spotify Upload**, 
 
 Newly processed episodes will then be uploaded with Spotify's `save-to-spotify` CLI.
 
+## Library and imports
+
+**Imports** lists the 25 most recent runs with their results and any steps that need attention. The last successful import time advances on a completed run, including a check with no new articles. A failed or partial run leaves that time unchanged. Empty article bodies and blank translations stop before narration. If the translation provider reports a length limit, Instapod splits the affected segment up to three times before reporting a failure.
+
+- **Retry failed articles** fetches only the outstanding failed bookmarks from that run. It skips articles that have since succeeded. For a failed bookmark list request, use **Run Now**.
+- **Episodes** handles Spotify failures and capacity approvals separately so you can reuse the saved MP3.
+
 ## Upgrading an existing installation
 
 1. Stop Instapod after any active import or Spotify upload completes. Back up `config.yaml` and `data/`, including MP3s and Spotify credentials. Keep backups private.
@@ -282,6 +289,8 @@ The matching environment variables are `SPOTIFY_UPLOAD_EPISODE_LIMIT` and `SPOTI
 | `GET` | `/:token/feed` | RSS podcast feed when feed access protection is enabled |
 | `GET` | `/:token/audio/:filename` | Stream MP3 when feed access protection is enabled |
 | `POST` | `/api/trigger` | Manually trigger a pipeline run when setup is complete |
+| `GET` | `/api/imports` | Read recent runs and retry counts |
+| `POST` | `/api/imports/:id/retry` | Retry the remaining failed articles in a saved run |
 | `GET` | `/health` | Health check with episode count |
 | `GET` | `/api/onboarding/status` | Current setup readiness, blockers, and step status |
 | `POST` | `/api/onboarding/test/instapaper` | Test Instapaper credentials from the setup form |
@@ -300,7 +309,7 @@ The matching environment variables are `SPOTIFY_UPLOAD_EPISODE_LIMIT` and `SPOTI
 index.ts          → Express server + scheduler
 scheduler.ts      → Spawns pipeline as child process (cron)
 pipeline-runner.ts → Standalone pipeline script
-worker.ts         → Fetch → parse → translate → TTS → save episode → optional Spotify upload
+worker.ts         → Fetch → parse → translate → TTS → save episode → optional Spotify upload → record run
 onboarding.ts     → Setup readiness and runnable-config checks
 spotify.ts        → save-to-spotify install/auth/upload wrapper
 tts.ts            → Spawns TTS in child process

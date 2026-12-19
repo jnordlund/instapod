@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { InstapaperClient } from "../src/instapaper.js";
+import { getOnboardingStatus } from "../src/onboarding.js";
+import { ImportRunner } from "../src/scheduler.js";
 import { StateManager } from "../src/state.js";
 import * as spotify from "../src/spotify.js";
 import { SpotifyRetryManager } from "../src/spotify-retry.js";
@@ -58,7 +60,8 @@ it("persists local playback before the first Spotify request and retains a known
         return undefined;
     });
     vi.spyOn(state, "updateSpotify").mockImplementationOnce(() => { throw Error("save failed"); });
-    await runPipeline(config, state);
+    const run = await runPipeline(config, state);
+    expect(run).toMatchObject({ status: "partial", imported: 1, failed: 0, issues: [{ stage: "spotify" }] });
     expect(state.getProcessedBookmarks()[0].spotify).toMatchObject({ episodeId: "remote", error: "save failed" });
     await runPipeline(config, new StateManager(dir));
     vi.spyOn(spotify, "checkSpotifyEpisodeStatus").mockResolvedValueOnce({ episodeId: "remote", readyStatus: "ready" });
@@ -74,6 +77,7 @@ it("does not touch a Spotify show if saving the local episode fails", async () =
     await expect(runPipeline(config, state)).rejects.toThrow("Could not import");
     expect(spotify.resolveSpotifyShowId).not.toHaveBeenCalled();
     expect(spotify.uploadEpisodeToSpotify).not.toHaveBeenCalled();
+    expect(state.getImportHistory()[0].issues[0].stage).toBe("save");
 });
 
 it("requires confirmation for an interrupted upload and never automatically repeats a remote write", async () => {
@@ -100,4 +104,62 @@ it("persists the remote ID before waiting for Spotify readiness, even if the wor
     await runPipeline(config, state);
     expect(spotify.checkSpotifyEpisodeStatus).toHaveBeenCalledOnce();
     expect(state.getProcessedBookmarks()[0].spotify).toEqual({ episodeId: "remote", readyStatus: "ready" });
+});
+
+it("records a failed list request and all-failed imports without claiming first-run success", async () => {
+    vi.mocked(InstapaperClient.prototype.getBookmarks).mockRejectedValueOnce(Error("private response"));
+    await expect(runPipeline(config, state)).rejects.toThrow("private response");
+    vi.mocked(InstapaperClient.prototype.getBookmarkText).mockResolvedValueOnce("<p><img src='x'></p>");
+    await expect(runPipeline(config, state)).rejects.toThrow("Could not import");
+    expect(synthesize).not.toHaveBeenCalled();
+    expect(state.getLastRun()).toBeNull();
+    expect(getOnboardingStatus(config, state.getImportStatus()).firstRunComplete).toBe(false);
+    const history = new StateManager(dir).getImportHistory();
+    expect(history[0]).toMatchObject({ status: "failed", failed: 1, issues: [{ stage: "parse" }] });
+    expect(history[1]).toMatchObject({ status: "failed", problem: expect.stringContaining("Instapaper") });
+    expect(JSON.stringify(history)).not.toContain("private response");
+});
+
+it("never sends a blank translation to narration", async () => {
+    Object.assign(config.translation, { api_key: "key", skip_if_same: false });
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ choices: [{ message: { content: "Title" } }] }))
+        .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: " " } }] }));
+    await expect(runPipeline(config, state)).rejects.toThrow("Could not import");
+    expect(state.getImportHistory()[0].issues[0].stage).toBe("translate");
+    expect(synthesize).not.toHaveBeenCalled();
+    expect(spotify.uploadEpisodeToSpotify).not.toHaveBeenCalled();
+});
+
+it("retries only outstanding failures in a mixed run, skipping unrelated and successful articles", async () => {
+    const list = vi.mocked(InstapaperClient.prototype.getBookmarks);
+    const fetchText = vi.mocked(InstapaperClient.prototype.getBookmarkText);
+    list.mockResolvedValueOnce([article(1), article(2), article(3), article(4)]);
+    fetchText.mockRejectedValueOnce(Error("offline")).mockRejectedValueOnce(Error("offline")).mockRejectedValueOnce(Error("offline"));
+    state.updateLastRun();
+    const before = state.getLastRun();
+    await expect(runPipeline(config, state)).rejects.toThrow("3 of 4");
+    const run = state.getImportHistory()[0];
+    expect(run).toMatchObject({ status: "partial", found: 4, imported: 1, failed: 3 });
+    expect(state.getLastRun()).toBe(before);
+    list.mockResolvedValueOnce([article(2), article(3)]);
+    await runPipeline(config, state);
+    list.mockResolvedValue([article(1), article(2), article(3), article(4), article(5)]);
+    fetchText.mockClear();
+    const retry = await runPipeline(config, state, { kind: "retry", runId: run.id });
+    expect(fetchText).toHaveBeenCalledExactlyOnceWith("1");
+    expect(retry).toMatchObject({ kind: "retry", status: "completed", imported: 1 });
+    expect(state.getLastRun()).toBe(retry.finishedAt);
+});
+
+it("stores only the 25 most recent reports and recovers after a child exit", async () => {
+    const run = await runPipeline(config, state);
+    for (let n = 0; n < 30; n++) state.recordImport({ ...run, id: String(n) });
+    expect(state.getImportHistory()).toHaveLength(25);
+    expect(state.getImportHistory().at(-1)?.id).toBe("5");
+    const runner = new ImportRunner(async () => {
+        state.updateSpotify("1", { uploading: true });
+        throw Error("simulated crash");
+    }, state);
+    await runner.start();
+    expect(state.getProcessedBookmarks()[0].spotify?.error).toMatch(/interrupted/);
 });

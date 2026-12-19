@@ -6,20 +6,22 @@
  */
 import { loadConfig } from "./config.js";
 import { StateManager } from "./state.js";
-import { runPipeline } from "./worker.js";
+import { PartialImportError, runPipeline } from "./worker.js";
+import type { ImportRequest } from "./types.js";
 
 async function main() {
     const config = loadConfig();
     const state = new StateManager(config.data_dir);
 
-    await runPipeline(config, state);
+    const request: ImportRequest = process.argv[2] ? JSON.parse(process.argv[2]) : { kind: "manual" };
+    return runPipeline(config, state, request);
 }
 
 main()
-    .then(() => {
-        process.exit(0);
+    .then(run => {
+        process.exit(run.status === "partial" ? 2 : 0);
     })
     .catch((err) => {
-        console.error("[pipeline-runner] Fatal:", err);
-        process.exit(1);
+        console.error("[pipeline-runner] Import error:", err);
+        process.exit(err instanceof PartialImportError ? 2 : 1);
     });

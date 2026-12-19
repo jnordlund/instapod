@@ -73,7 +73,7 @@ export function getOnboardingStatus(
         config.feed.language,
         config.feed.author,
     ]);
-    const firstRunComplete = Boolean(state.lastRun) || state.episodeCount > 0;
+    const firstRunComplete = Boolean(state.lastRun);
     const ttsReady = getTtsConfigIssues(config.tts).length === 0;
     const hasAdminPassword = Boolean(config.admin?.password_hash || config.admin?.password);
 
@@ -134,7 +134,7 @@ export function getOnboardingStatus(
             firstRunComplete ? "complete" : runnable ? "missing" : "blocked",
             false,
             firstRunComplete
-                ? "At least one pipeline run has completed."
+                ? "At least one import finished successfully."
                 : runnable
                     ? "Configuration is ready. Run the pipeline once to create the first episode."
                     : "Complete the required setup before running the pipeline.",

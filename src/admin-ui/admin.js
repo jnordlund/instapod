@@ -6,6 +6,7 @@ let onboardingStatus = null;
 let importStatus = null;
 let startingImport = false;
 let statusRequestVersion = 0;
+let lastImportId;
 let initialTabApplied = false;
 let logEntries = [];
 let latestLogId = 0;
@@ -21,6 +22,7 @@ function switchTab(name) {
   if (name === 'logs') {
     loadLogs(true);
   }
+  if (name === 'imports') loadImports();
 }
 
 // ── Toast notifications ──
@@ -175,7 +177,8 @@ function updateRunControls() {
     queued: 'Import queued.',
     running: 'Import running…',
     completed: 'Import completed.',
-    failed: 'Import failed. See Logs for details.',
+    partial: 'Some steps failed. See Imports.',
+    failed: 'Import failed. See Imports or Logs.',
   }[importStatus] ?? 'Checking import status…';
   const status = document.getElementById('importStatus');
   if (status.textContent !== statusText) status.textContent = statusText;
@@ -187,6 +190,7 @@ function updateRunControls() {
   const label = startingImport ? 'Requesting import…'
     : importStatus === 'queued' ? 'Queued…'
     : importStatus === 'running' ? 'Running…' : '▶ Run Now';
+  document.querySelectorAll('#tab-imports button').forEach(button => { button.disabled = !canRun; });
   for (const id of ['triggerBtn', 'setupRunBtn']) {
     const btn = document.getElementById(id);
     if (btn.textContent.trim() !== label) btn.textContent = label;
@@ -215,12 +219,15 @@ async function loadStatus() {
     if (requestVersion !== statusRequestVersion) return;
     document.getElementById('episodeCount').textContent = data.episodeCount;
     document.getElementById('lastRun').textContent = formatDate(data.lastRun);
-    const finished = importStatus !== data.importStatus && ['completed', 'failed'].includes(data.importStatus);
+    const finished = lastImportId !== data.lastImportId ||
+      (importStatus !== data.importStatus && ['completed', 'partial', 'failed'].includes(data.importStatus));
+    lastImportId = data.lastImportId;
     importStatus = data.importStatus;
     updateRunControls();
     if (finished) {
       loadEpisodes();
       loadOnboardingStatus();
+      if (document.getElementById('tab-imports').classList.contains('active')) loadImports();
     }
   } catch (e) {
     if (e.message !== 'auth') console.error('Failed to load status:', e);
@@ -721,7 +728,7 @@ async function deleteEpisode(id) {
   }
 }
 
-async function triggerPipeline() {
+async function triggerPipeline(path = '/api/trigger') {
   if (onboardingStatus && !onboardingStatus.runnable) {
     showToast('Complete setup before running the pipeline', 'error');
     switchTab('setup');
@@ -733,15 +740,16 @@ async function triggerPipeline() {
   statusRequestVersion++;
   updateRunControls();
   try {
-    const r = await apiFetch('/api/trigger', { method: 'POST' });
+    const r = await apiFetch(path, { method: 'POST' });
     const data = await r.json();
     if (r.ok || data.status === 'busy') {
       importStatus = data.importStatus;
+      if (!r.ok) showToast(data.message, 'error');
     } else if (data.status === 'blocked') {
       renderOnboardingStatus(data.onboarding);
       switchTab('setup');
     } else {
-      showToast('Failed to trigger', 'error');
+      showToast(data.error || 'Failed to trigger', 'error');
     }
   } catch (e) {
     importStatus = null;
