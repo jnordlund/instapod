@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { mkdirSync } from "node:fs";
 import type { AppConfig, ProcessedBookmark } from "./types.js";
 import { InstapaperClient } from "./instapaper.js";
+import { articleIntro } from "./article-text.js";
 import { parseArticle } from "./parser.js";
 import { translateText, translateTitle } from "./translator.js";
 import { synthesize, generateFilename } from "./tts.js";
@@ -114,7 +115,7 @@ async function processBookmark(
     const html = await client.getBookmarkText(id);
 
     // 2. Parse
-    const parsed = parseArticle(id, bookmark.title, bookmark.url, html);
+    const parsed = parseArticle(id, bookmark.title, bookmark.url, html, config.feed.language);
 
     // 3. Translate if needed
     let translatedTitle = parsed.title;
@@ -123,10 +124,7 @@ async function processBookmark(
     if (config.translation.api_key) {
         translatedTitle = await translateTitle(parsed.title, config.translation);
         const translatedBody = await translateText(parsed.body, config.translation);
-        const source = parsed.source;
-        const intro = source
-            ? `En artikel från ${source}. ${translatedTitle}.`
-            : `${translatedTitle}.`;
+        const intro = articleIntro(translatedTitle, parsed.source, config.translation.target_language);
         textForTTS = `${intro}\n\n${translatedBody}`;
     }
 

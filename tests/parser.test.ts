@@ -33,6 +33,18 @@ describe("parseArticle", () => {
         expect(result.source).toBe("");
     });
 
+    it.each([
+        ["sv-SE", "En artikel från example.com. Title."],
+        [" Svenska ", "En artikel från example.com. Title."],
+        ["EN_GB", "An article from example.com. Title."],
+        ["engelska", "An article from example.com. Title."],
+        ["ja", "example.com. Title."],
+    ])("formats the spoken introduction in %s", (language, expected) => {
+        const result = parseArticle("123", "Title", "https://www.example.com/path", "<p>Body</p>", language);
+        expect(result.introText).toBe(expected);
+        expect(result.fullText).toBe(`${expected}\n\nBody`);
+    });
+
     it("handles empty HTML", () => {
         const result = parseArticle("123", "Title", "source", "");
 

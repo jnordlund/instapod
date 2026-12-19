@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { accessSync, constants, existsSync, mkdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
+import { articleSource } from "./article-text.js";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type {
     AppConfig,
@@ -812,11 +813,13 @@ function formatSpotifySummary(
     config: AppConfig,
     input: { title: string; source: string }
 ): string {
-    const configured = getSpotifyUploadConfig(config).summary?.trim();
-    const template = configured || "Artikel från {{source}}";
+    const spotify = getSpotifyUploadConfig(config);
+    const template = spotify.summary?.trim();
+    const source = input.source || config.feed.author;
+    if (!template) return articleSource(source, spotify.language || config.feed.language, "description");
     return template
-        .replace(/\{\{title\}\}/g, input.title)
-        .replace(/\{\{source\}\}/g, input.source || config.feed.author);
+        .replace(/\{\{title\}\}/g, () => input.title)
+        .replace(/\{\{source\}\}/g, () => source);
 }
 
 function parseJsonOutput(stdout: string): unknown | undefined {

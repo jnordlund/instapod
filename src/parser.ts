@@ -1,4 +1,5 @@
 import { convert } from "html-to-text";
+import { articleIntro } from "./article-text.js";
 import type { ParsedArticle } from "./types.js";
 
 const HTML_TO_TEXT_OPTIONS = {
@@ -20,14 +21,13 @@ export function parseArticle(
     bookmarkId: string,
     title: string,
     source: string,
-    html: string
+    html: string,
+    language = "sv"
 ): ParsedArticle {
     const body = convert(html, HTML_TO_TEXT_OPTIONS).trim();
 
     const sourceName = cleanSource(source);
-    const introText = sourceName
-        ? `En artikel från ${sourceName}. ${title}.`
-        : `${title}.`;
+    const introText = articleIntro(title, sourceName, language);
 
     const fullText = `${introText}\n\n${body}`;
 

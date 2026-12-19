@@ -12,7 +12,7 @@ Select an explicit API mode:
 | Speech API | Services implementing `/audio/speech` | Your service's speech model |
 | Realtime | OpenAI or services implementing GA Realtime over WebSocket | `gpt-realtime-2.1-mini` |
 
-The default base URL is `https://api.openai.com/v1`. Enter a dedicated **TTS API Key**, model, and voice. Model and voice fields accept custom names as well as suggestions. A local service may use an empty key; no Authorization header is sent in that case. TTS does not inherit translation credentials. Secrets are masked in the admin API and stored in the YAML config like existing credentials; they are not encrypted at rest.
+The default base URL is `https://api.openai.com/v1`. Enter a dedicated **TTS API Key**, model, and voice. Model and voice fields accept custom names as well as suggestions. A local service may use an empty key; no Authorization header is sent in that case. TTS does not inherit translation credentials. The admin API masks the TTS key. Keys entered in the form are stored in plaintext in YAML. Set `TTS_OPENAI_API_KEY` to supply the key through the environment and preserve any existing YAML value when saving.
 
 **Fetch models** requests `/models` from the current TTS base URL through the authenticated admin server, using the current key (including unsaved settings or a masked saved key). It fills model suggestions without replacing the typed model or saving configuration. Empty lists, missing model-list permissions, and services without `/models` leave manual entry available. Changing the base URL, key, or provider clears the old suggestions and cancels an in-flight lookup.
 

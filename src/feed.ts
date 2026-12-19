@@ -1,6 +1,7 @@
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import type { AppConfig, ProcessedBookmark } from "./types.js";
+import { articleSource } from "./article-text.js";
 import { isAudioFilename } from "./audio.js";
 import { getAudioUrl, getFeedUrl } from "./feed-access.js";
 
@@ -44,10 +45,11 @@ export async function generateFeed(
         .map(({ episode: ep, length }) => {
             const audioUrl = getAudioUrl(config, ep.filename);
             const durationFormatted = formatDuration(ep.duration);
+            const description = articleSource(ep.source, config.feed.language, "description") || ep.title;
 
             return `    <item>
       <title>${escapeXml(ep.title)}</title>
-      <description>${escapeXml(`Artikel från ${ep.source}`)}</description>
+      <description>${escapeXml(description)}</description>
       <enclosure url="${escapeXml(audioUrl)}" length="${length}" type="audio/mpeg" />
       <guid isPermaLink="false">${escapeXml(ep.bookmarkId)}</guid>
       <pubDate>${new Date(ep.pubDate).toUTCString()}</pubDate>

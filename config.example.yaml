@@ -38,7 +38,7 @@ spotify_upload:
   # show_id: "spotify:show:..."
   # new_show: "Mina Artiklar"
   language: "sv"
-  summary: "Artikel från {{source}}"
+  # summary: "Article from {{source}}"  # Optional custom text instead of the language default.
   # image_path: "/data/cover.png"
   wait_for_ready: false
   episode_limit: 60  # Free 30, Premium 60

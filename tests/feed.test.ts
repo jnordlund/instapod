@@ -111,6 +111,19 @@ describe("generateFeed", () => {
         expect(await generateFeed(mockConfig, episodes)).toContain('length="4321"');
     });
 
+    it.each([
+        ["sv-SE", "Artikel från A &amp; B"],
+        ["en-US", "Article from A &amp; B"],
+        ["ja", "A &amp; B"],
+    ])("uses the feed language %s for escaped item descriptions", async (language, expected) => {
+        const xml = await generateFeed(
+            { ...mockConfig, feed: { ...mockConfig.feed, language } },
+            [{ ...mockEpisodes[0], source: "A & B" }, { ...mockEpisodes[1], source: "" }]
+        );
+        expect(xml).toContain(`<description>${expected}</description>`);
+        expect(xml).toContain("<description>Second Article</description>");
+    });
+
     it("uses tokenized feed and audio URLs when feed access is enabled", async () => {
         const xml = await generateFeed({
             ...mockConfig,

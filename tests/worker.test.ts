@@ -8,6 +8,7 @@ import { StateManager } from "../src/state.js";
 import { synthesize } from "../src/tts.js";
 import { runPipeline } from "../src/worker.js";
 import * as spotify from "../src/spotify.js";
+import * as translator from "../src/translator.js";
 
 vi.mock("../src/tts.js", async importOriginal => ({
     ...await importOriginal<typeof import("../src/tts.js")>(),
@@ -16,6 +17,40 @@ vi.mock("../src/tts.js", async importOriginal => ({
 
 afterEach(() => {
     vi.restoreAllMocks();
+});
+
+it.each([
+    ["en-GB", "", "An article from example.test. Original.\n\nBody"],
+    ["ja", "", "example.test. Original.\n\nBody"],
+    ["sv", "English", "An article from example.test. Translated.\n\nTranslation"],
+    ["en", "svenska", "En artikel från example.test. Translated.\n\nTranslation"],
+    ["sv", "Japanese", "example.test. Translated.\n\nTranslation"],
+])("narrates using feed language %s unless translated to %s", async (feedLanguage, target, expected) => {
+    const dir = mkdtempSync(join(tmpdir(), "instapod-worker-language-"));
+    try {
+        const configPath = join(dir, "config.yaml");
+        writeFileSync(configPath, "{}");
+        const config = loadConfig(configPath, { mode: "draft" });
+        config.data_dir = dir;
+        config.feed.language = feedLanguage;
+        config.translation.api_key = target ? "test-key" : "";
+        config.translation.target_language = target || "svenska";
+        delete config.spotify_upload;
+        vi.spyOn(InstapaperClient.prototype, "getBookmarks").mockResolvedValue([{
+            bookmark_id: 1, title: "Original", url: "https://www.example.test/path",
+            description: "", hash: "", type: "bookmark",
+        }]);
+        vi.spyOn(InstapaperClient.prototype, "getBookmarkText").mockResolvedValue("<p>Body</p>");
+        vi.spyOn(translator, "translateTitle").mockResolvedValue("Translated");
+        vi.spyOn(translator, "translateText").mockResolvedValue("Translation");
+        vi.mocked(synthesize).mockResolvedValueOnce(45);
+
+        await runPipeline(config, new StateManager(dir));
+
+        expect(synthesize).toHaveBeenLastCalledWith(expected, expect.any(String), config.tts);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
 });
 
 it.each([false, true])("keeps the narrated episode when Spotify is full (automatic deletion %s)", async automatic => {

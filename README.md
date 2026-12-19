@@ -26,7 +26,7 @@ Instapaper → Fetch articles → Translate (LLM) → Text-to-Speech → RSS Fee
 
 1. **Fetch** — Pulls saved articles from Instapaper, filtered by tag
 2. **Translate** — Translates article text via any OpenAI-compatible API
-3. **Synthesize** — Converts translated text to speech using Microsoft Edge TTS
+3. **Synthesize** — Reads the article aloud using Edge TTS or an [OpenAI-compatible TTS provider](TTS.md)
 4. **Serve** — Hosts an RSS podcast feed you can subscribe to in any podcast app
 5. **Upload** — Optionally saves new episodes to Spotify via `save-to-spotify`
 
@@ -142,7 +142,6 @@ Once the feed is accessible, add it to your podcast app as a custom RSS feed:
 | **Pocket Casts** | Search → "Submit RSS" → paste feed URL |
 | **Spotify** | Supported via `save-to-spotify` upload; enable Spotify Upload in Admin |
 | **AntennaPod** | + Add Podcast → RSS feed URL → paste feed URL |
-| **Google Podcasts** | Add by RSS feed → paste feed URL |
 
 Your feed URL is: `https://<your-domain>/feed`
 
@@ -171,16 +170,23 @@ Instapod validates configuration in two modes:
 | `filters` | `tags` | Only process articles with these tags (empty = all) |
 | `translation` | `api_base`, `api_key`, `model` | OpenAI-compatible translation API |
 | `translation` | `target_language`, `skip_if_same`, `title_prompt`, `text_prompt` | Target language, language-skip, and translation prompt templates |
-| `tts` | `voice`, `rate`, `pitch` | Edge TTS voice settings |
+| `tts` | `provider`, `voice`, `rate`, `pitch` | TTS provider and Edge narration voice settings |
+| `tts.openai` | `api_mode`, `api_base`, `api_key`, `model`, `voice`, `instructions`, `speed` | [OpenAI-compatible narration](TTS.md) |
 | `spotify_upload` | `enabled`, `cli_path`, `show_id`, `new_show`, `language`, `summary`, `image_path`, `wait_for_ready`, `episode_limit`, `auto_delete_oldest` | Optional upload to Spotify via `save-to-spotify` |
 | `schedule` | `cron` | How often to check for new articles |
 | `server` | `port`, `base_url`, `trusted_proxies` | HTTP port, public URL and proxy addresses |
 | `admin` | `allowed_cidrs` | Networks allowed to access admin pages and APIs |
 | `feed_access` | `enabled`, `token` | Optional tokenized feed/audio URLs |
-| `feed` | `title`, `description`, `author`, `image` | Podcast feed metadata |
+| `feed` | `title`, `description`, `language`, `author`, `image` | Podcast feed metadata |
 | `data_dir` | — | Where audio files and state are stored |
 
-### Available TTS voices
+### Narration and language
+
+Edge TTS is the default. Select **Configuration → Text-to-Speech** to choose a TTS provider and narration voice. With the OpenAI-compatible provider, select the TTS API mode explicitly. **Audio Chat Completions** (`audio-chat`) and **Speech API** (`speech`) return MP3 audio. **Realtime** (`realtime`) uses a WebSocket and requires FFmpeg on the server. Docker includes it. Instapod keeps TTS and translation credentials separate and uses only the selected mode. See the [TTS guide](TTS.md) for model selection, previews and environment variables.
+
+Spoken introductions follow `translation.target_language` for translated articles. RSS descriptions and introductions for untranslated articles use `feed.language`. Spotify uses `spotify_upload.language` unless you provide a custom summary template. Swedish and English include a short phrase before the source. Other languages use the source name alone.
+
+#### Edge TTS voices
 
 Any [Microsoft Edge TTS voice](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support) works. Some Swedish examples:
 
@@ -298,7 +304,7 @@ worker.ts         → Fetch → parse → translate → TTS → optional Spotify
 onboarding.ts     → Setup readiness and runnable-config checks
 spotify.ts        → save-to-spotify install/auth/upload wrapper
 tts.ts            → Spawns TTS in child process
-tts-worker.ts     → Edge TTS synthesis (runs isolated)
+tts-worker.ts     → Isolated Edge or OpenAI-compatible synthesis
 admin.ts          → Authenticated admin API routes
 admin-ui/         → HTML, CSS and browser JavaScript
 translator.ts     → OpenAI-compatible translation with retry
@@ -313,7 +319,7 @@ The pipeline runs in a **separate Node.js process** to keep the Express server r
 
 - **Runtime**: Node.js 24 in Docker
 - **Language**: TypeScript
-- **TTS**: Microsoft Edge TTS (`@andresaya/edge-tts`)
+- **TTS**: Microsoft Edge TTS (`@andresaya/edge-tts`) or OpenAI-compatible audio APIs
 - **Translation**: Any OpenAI-compatible chat completions API
 - **Server**: Express
 - **Scheduling**: node-cron
@@ -323,4 +329,4 @@ The pipeline runs in a **separate Node.js process** to keep the Express server r
 
 ## License
 
-MIT
+[MIT](LICENSE)

@@ -1658,7 +1658,7 @@ function buildConfigFormUpdate() {
       show_id: getValue('cfg-spotify-show_id').trim(),
       new_show: getValue('cfg-spotify-new_show').trim(),
       language: getValue('cfg-spotify-language') || currentConfig?.feed?.language || 'sv',
-      summary: getValue('cfg-spotify-summary') || undefined,
+      summary: getValue('cfg-spotify-summary'),
       image_path: getValue('cfg-spotify-image_path') || undefined,
       wait_for_ready: getChecked('cfg-spotify-wait_for_ready'),
       episode_limit: Number(getValue('cfg-spotify-episode_limit')),

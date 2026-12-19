@@ -295,6 +295,20 @@ describe("spotify integration helpers", () => {
         ).rejects.toThrow("save-to-spotify upload failed: boom");
     });
 
+    it.each([
+        ["sv", "", "Artikel från example.com"],
+        ["en-US", "", "Article from example.com"],
+        ["de", "", "example.com"],
+        ["sv", "{{title}} / {{source}}", "Example / example.com"],
+    ])("uses the Spotify language %s unless a summary template is provided (%s)", async (language, summary, expected) => {
+        respond({ episode_id: "ep_123" });
+        await uploadEpisodeToSpotify({
+            ...BASE_CONFIG, spotify_upload: { ...BASE_CONFIG.spotify_upload!, language, summary },
+        }, { filePath: "/tmp/audio.mp3", title: "Example", source: "example.com" });
+        const args = spawnMock.mock.calls[0][1] as string[];
+        expect(args[args.indexOf("--summary") + 1]).toBe(expected);
+    });
+
     it("returns upload metadata when upload command succeeds", async () => {
         spawnMock.mockImplementationOnce(() => {
             const child = new FakeChildProcess();
