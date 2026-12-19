@@ -30,10 +30,11 @@ it.each([false, true])("keeps the narrated episode when Spotify is full (automat
         const state = new StateManager(dir);
         state.addProcessed({ bookmarkId: "1", title: "Older", filename: "old.mp3", duration: 1,
             source: "", pubDate: "2025-01-01", spotify: { episodeId: "0" } });
-        vi.spyOn(InstapaperClient.prototype, "getBookmarks").mockResolvedValue([{
-            bookmark_id: 2, title: "New", url: "https://example.test", description: "", hash: "", type: "bookmark",
-        }]);
-        vi.spyOn(InstapaperClient.prototype, "getBookmarkText").mockResolvedValue("<p>A new article.</p>");
+        vi.spyOn(InstapaperClient.prototype, "getBookmarks").mockResolvedValue([
+            { bookmark_id: 1, title: "Older", url: "https://old.test", description: "", hash: "", type: "bookmark" },
+            { bookmark_id: 2, title: "New", url: "https://example.test", description: "", hash: "", type: "bookmark" },
+        ]);
+        const getText = vi.spyOn(InstapaperClient.prototype, "getBookmarkText").mockResolvedValue("<p>A new article.</p>");
         vi.mocked(synthesize).mockImplementationOnce(async (_text, output) => {
             writeFileSync(output, "new audio");
             return 45;
@@ -45,6 +46,7 @@ it.each([false, true])("keeps the narrated episode when Spotify is full (automat
         const upload = vi.spyOn(spotify, "uploadEpisodeToSpotify").mockResolvedValue({ episodeId: "new" });
 
         await runPipeline(config, state);
+        expect(getText).toHaveBeenCalledExactlyOnceWith("2");
         const saved = new StateManager(dir).getProcessedBookmarks();
         expect(saved).toHaveLength(2);
         expect(saved.find(ep => ep.bookmarkId === "2")?.spotify).toEqual(automatic

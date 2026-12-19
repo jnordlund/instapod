@@ -19,7 +19,7 @@ function buildChildEnv(): Record<string, string | undefined> {
         // Node.js essentials
         "PATH", "HOME", "NODE_ENV", "TZ", "XDG_CONFIG_HOME",
         // App config
-        "CONFIG_PATH",
+        "CONFIG_PATH", "PIPELINE_MAX_CONCURRENCY",
         ...Object.keys(ENV_OVERRIDES),
         "SAVE_TO_SPOTIFY_AUTH_TOKEN", "SAVE_TO_SPOTIFY_BACKEND_URL",
         "SAVE_TO_SPOTIFY_TIMEOUT", "SAVE_TO_SPOTIFY_CLIENT_ID",

@@ -1,5 +1,6 @@
 import { franc } from "franc-min";
 import type { TranslationConfig } from "./types.js";
+import { splitText } from "./tts-text.js";
 import {
     DEFAULT_TEXT_PROMPT_TEMPLATE,
     DEFAULT_TITLE_PROMPT_TEMPLATE,
@@ -50,7 +51,7 @@ export async function translateText(
         }
     }
 
-    const chunks = splitIntoChunks(text, MAX_CHARS_PER_CHUNK);
+    const chunks = splitText(text, MAX_CHARS_PER_CHUNK);
     const translated: string[] = [];
 
     for (const chunk of chunks) {
@@ -176,29 +177,4 @@ async function callChatCompletions(
     throw new Error(
         `Translation failed after 3 attempts: ${lastError?.message}`
     );
-}
-
-/**
- * Split text into chunks at sentence boundaries.
- */
-function splitIntoChunks(text: string, maxChars: number): string[] {
-    if (text.length <= maxChars) return [text];
-
-    const sentences = text.match(/[^.!?]+[.!?]+[\s]*/g) ?? [text];
-    const chunks: string[] = [];
-    let current = "";
-
-    for (const sentence of sentences) {
-        if (current.length + sentence.length > maxChars && current.length > 0) {
-            chunks.push(current.trim());
-            current = "";
-        }
-        current += sentence;
-    }
-
-    if (current.trim().length > 0) {
-        chunks.push(current.trim());
-    }
-
-    return chunks;
 }

@@ -93,6 +93,7 @@ Newly processed episodes will then be uploaded with Spotify's `save-to-spotify` 
 2. Check write access for the container user. Files from an older root-run container may need their ownership adjusted, including existing audio, state, Spotify CLI and token directories.
 3. If you run a reverse proxy, configure [trusted proxies](#admin-access-and-reverse-proxies) before restarting. Then rebuild with `docker compose up --build -d`.
 4. Sign in with your existing password. On first startup the server replaces legacy `admin.password` with a salted scrypt `admin.password_hash` and generates a new `admin.session_secret`. This rewrite also reformats YAML and removes comments. Existing sessions expire. Subsequent password changes sign out other devices.
+5. Check the episode list and feed. Instapod continues using `state.json`. Keep one server and its import worker on a local filesystem in the same PID namespace. Separate containers sharing the same library are unsupported.
 
 ## Admin access and reverse proxies
 
@@ -300,7 +301,7 @@ tts.ts            → Spawns TTS in child process
 tts-worker.ts     → Edge TTS synthesis (runs isolated)
 translator.ts     → OpenAI-compatible translation with retry
 feed.ts           → RSS/iTunes XML generation
-state.ts          → JSON state persistence
+state.ts          → Atomic JSON updates shared by the server and worker
 config.ts         → YAML config loader with draft/runnable validation
 ```
 

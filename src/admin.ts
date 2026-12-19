@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AppConfig } from "./types.js";
-import { sendAudio } from "./audio.js";
+import { isAudioFilename, sendAudio } from "./audio.js";
 import type { ImportRunner } from "./scheduler.js";
 import { StateManager } from "./state.js";
 import { SpotifyRetryError, SpotifyRetryManager, spotifyRetryIssue } from "./spotify-retry.js";
@@ -348,16 +348,19 @@ export function createAdminRouter(
     if (spotifyRetries.getJob(bookmarkId)) {
       return res.status(409).json({ error: "Wait for the Spotify retry to finish before deleting this episode." });
     }
-    const config = getConfig();
     const episodes = state.getProcessedBookmarks();
     const episode = episodes.find((e) => e.bookmarkId === bookmarkId);
 
-    if (!episode) {
+    if (!episode || !isAudioFilename(episode.filename)) {
       return res.status(404).json({ error: "Episode not found" });
     }
 
-    // Delete audio file
-    const audioPath = join(resolve(config.data_dir), "audio", episode.filename);
+    // Keep the playable file if persisting the deletion fails (e.g. a busy state lock).
+    if (!state.removeProcessed(bookmarkId)) {
+      return res.status(404).json({ error: "Episode not found" });
+    }
+
+    const audioPath = join(audioDir, episode.filename);
     if (existsSync(audioPath)) {
       try {
         unlinkSync(audioPath);
@@ -365,9 +368,6 @@ export function createAdminRouter(
         console.error("[admin] Failed to delete audio:", err);
       }
     }
-
-    // Remove from state
-    state.removeProcessed(bookmarkId);
 
     res.json({ status: "ok", message: "Episode deleted" });
   });

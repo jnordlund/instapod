@@ -49,9 +49,10 @@ export async function runPipeline(
         bookmarks = await client.getBookmarks();
     }
 
-    // Filter out already-processed bookmarks
+    // Take one snapshot instead of reading state.json for every incoming bookmark.
+    const processedIds = new Set(state.getProcessedBookmarks().map(episode => episode.bookmarkId));
     const newBookmarks = bookmarks.filter(
-        (b) => !state.isProcessed(String(b.bookmark_id))
+        (b) => !processedIds.has(String(b.bookmark_id))
     );
 
     if (newBookmarks.length === 0) {

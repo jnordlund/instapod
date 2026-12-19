@@ -437,4 +437,24 @@ describe("feed access routes", () => {
         expect((await fetch(`${baseUrl}/api/episodes/unknown/audio`, { headers: { Cookie: cookie } })).status).toBe(404);
         expect((await fetch(`${baseUrl}/audio/test.mp3`)).status).toBe(404);
     });
+
+    it("deletes audio only after removing the episode from state", async () => {
+        const baseUrl = await startTestServer(makeConfig());
+        const login = await fetch(`${baseUrl}/api/admin/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password: "secret" }),
+        });
+        const cookie = login.headers.get("set-cookie")!.split(";")[0];
+        const remove = () => fetch(`${baseUrl}/api/episodes/test-episode`, { method: "DELETE", headers: { cookie } });
+        const failed = vi.spyOn(StateManager.prototype, "removeProcessed").mockReturnValueOnce(false);
+        try {
+            expect((await remove()).status).toBe(404);
+            expect((await fetch(`${baseUrl}/audio/test.mp3`)).status).toBe(200);
+        } finally {
+            failed.mockRestore();
+        }
+        expect((await remove()).status).toBe(200);
+        expect((await fetch(`${baseUrl}/audio/test.mp3`)).status).toBe(404);
+    });
 });

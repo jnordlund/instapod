@@ -1,12 +1,16 @@
 import type { NextFunction, Response } from "express";
 
+export function isAudioFilename(filename: string): boolean {
+    return /^[a-zA-Z0-9_-]+\.mp3$/.test(filename);
+}
+
 export function sendAudio(
     res: Response,
     next: NextFunction,
     audioDir: string,
     filename: string
 ): void {
-    if (!/^[a-zA-Z0-9_-]+\.mp3$/.test(filename)) {
+    if (!isAudioFilename(filename)) {
         res.status(400).json({ error: "Invalid filename" });
         return;
     }

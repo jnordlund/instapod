@@ -63,12 +63,37 @@ describe("detectLanguage", () => {
 
 describe("translateText", () => {
     it("skips translation when text is already in target language", async () => {
-        // We just need to verify detectLanguage returns "swe" for Swedish text
-        // The actual translateText function depends on an API, so we test the detection logic
-        const detected = detectLanguage(
-            "Det här är en svensk text som inte behöver översättas till svenska."
-        );
-        expect(detected).toBe("swe");
+        const fetchMock = mockSuccessfulFetch();
+        const text = "Det här är en svensk text som inte behöver översättas till svenska.";
+        expect(await translateText(text, { ...BASE_CONFIG, skip_if_same: true })).toBe(text);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["one oversized word", "a".repeat(36_001)],
+        ["no punctuation", "a long sentence without punctuation ".repeat(1_000)],
+        ["trailing text", "An opening. ".repeat(1_100) + "No final period"],
+        ["punctuation and quotes", '?! “Really?!” she asked. "Yes..." '.repeat(700) + '”'],
+        ["paragraphs", "  First.\n\nSecond?\r\n\r\n".repeat(700) + "  \nLast\n"],
+        ["Unicode at the hard limit", "å".repeat(11_999) + "😀漢字".repeat(4_000) + "slut"],
+    ])("sends all text exactly once in bounded requests for %s", async (_name, text) => {
+        const fetchMock = mockSuccessfulFetch();
+        let count = 0;
+        fetchMock.mockImplementation(async () => ({
+            ok: true, json: async () => ({ choices: [{ message: { content: String(++count) } }] }),
+        }));
+
+        const result = await translateText(text, BASE_CONFIG);
+        const chunks = fetchMock.mock.calls.map(([, request]) =>
+            JSON.parse(request.body).messages[1].content as string);
+        expect(chunks.length).toBeGreaterThan(1);
+        expect(chunks.join("")).toBe(text);
+        for (const chunk of chunks) {
+            expect(chunk.length).toBeGreaterThan(0);
+            expect(chunk.length).toBeLessThanOrEqual(12_000);
+            expect(chunk).not.toMatch(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/);
+        }
+        expect(result).toBe(chunks.map((_, index) => String(index + 1)).join("\n\n"));
     });
 
     it("uses configured text prompt and replaces {{target_language}}", async () => {

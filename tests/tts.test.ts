@@ -45,6 +45,15 @@ function chatResponse(transcript: unknown, finishReason = "stop") {
 }
 
 describe("narration text", () => {
+    it("keeps closing quotes with a sentence when choosing a boundary", () => {
+        const first = "She said, “Really?!” ";
+        expect(splitTextForTts(first + "Next sentence.", 28)).toEqual([first, "Next sentence."]);
+    });
+
+    it("makes progress at the smallest limit without splitting a surrogate pair", () => {
+        expect(splitTextForTts("😀x😀", 2)).toEqual(["😀", "x", "😀"]);
+    });
+
     it.each([
         "A long sentence without a full stop ".repeat(350),
         "First sentence. " + "trailing text ".repeat(800),

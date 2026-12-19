@@ -1,96 +1,123 @@
-import { readFileSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { withStateLock } from "./state-lock.js";
 import type { AppState, ProcessedBookmark, SpotifyUploadState } from "./types.js";
 
-const EMPTY_STATE: AppState = {
-    processedBookmarks: {},
-    lastRun: null,
-};
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isSpotifyState(value: unknown): boolean {
+    return isRecord(value)
+        && (value.awaitingApproval === undefined || typeof value.awaitingApproval === "boolean")
+        && ["uploadedAt", "episodeId", "episodeUri", "showId", "readyStatus", "removedAt", "error"]
+            .every(key => value[key] === undefined || typeof value[key] === "string");
+}
+
+function isAppState(value: unknown): value is AppState {
+    return isRecord(value) && isRecord(value.processedBookmarks)
+        && (value.lastRun === null || typeof value.lastRun === "string")
+        && Object.entries(value.processedBookmarks).every(([id, episode]) =>
+            isRecord(episode) && episode.bookmarkId === id
+            && typeof episode.title === "string" && typeof episode.source === "string"
+            && typeof episode.filename === "string" && Number.isFinite(episode.duration)
+            && typeof episode.pubDate === "string"
+            && (episode.spotify === undefined || isSpotifyState(episode.spotify)));
+}
 
 export class StateManager {
-    private state: AppState;
     private readonly filePath: string;
 
     constructor(dataDir: string) {
         mkdirSync(dataDir, { recursive: true });
         this.filePath = join(dataDir, "state.json");
-        this.state = this.load();
     }
 
     private load(): AppState {
+        let data: Buffer;
         try {
-            const content = readFileSync(this.filePath, "utf-8");
-            return JSON.parse(content) as AppState;
-        } catch {
-            return { ...EMPTY_STATE, processedBookmarks: {} };
+            data = readFileSync(this.filePath);
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            return { processedBookmarks: Object.create(null), lastRun: null };
         }
+
+        let state: unknown;
+        try {
+            state = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data));
+        } catch (cause) {
+            throw new Error(`Invalid state file: ${this.filePath}`, { cause });
+        }
+        if (!isAppState(state)) throw new Error(`Invalid state file: ${this.filePath}`);
+        // Bookmark IDs come from requests too. Treat every key as data.
+        Object.setPrototypeOf(state.processedBookmarks, null);
+        return state;
     }
 
-    /** Atomically persist state to disk (write temp → rename). */
-    save(): void {
-        const tmpPath = this.filePath + ".tmp";
-        mkdirSync(dirname(this.filePath), { recursive: true });
-        writeFileSync(tmpPath, JSON.stringify(this.state, null, 2), "utf-8");
-        renameSync(tmpPath, this.filePath);
+    /** Always read under the writer lock. A null result means no change. */
+    private mutate<T>(change: (state: AppState) => T): T {
+        return withStateLock(this.filePath, tempFile => {
+            const state = this.load();
+            const result = change(state);
+            if (result !== null) {
+                if (!isAppState(state)) throw new Error("Refusing to save invalid state");
+                writeFileSync(tempFile, JSON.stringify(state, null, 2), "utf-8");
+                renameSync(tempFile, this.filePath);
+            }
+            return result;
+        });
     }
 
     isProcessed(bookmarkId: string): boolean {
-        return bookmarkId in this.state.processedBookmarks;
+        return bookmarkId in this.load().processedBookmarks;
     }
 
     addProcessed(bookmark: ProcessedBookmark): void {
-        this.state.processedBookmarks[bookmark.bookmarkId] = bookmark;
-        this.state.lastRun = new Date().toISOString();
-        this.save();
+        this.mutate(state => {
+            state.processedBookmarks[bookmark.bookmarkId] = bookmark;
+            state.lastRun = new Date().toISOString();
+        });
     }
 
     getProcessedBookmarks(): ProcessedBookmark[] {
-        // Re-read from disk (pipeline may have written new entries from a child process)
-        this.state = this.load();
-        return Object.values(this.state.processedBookmarks).sort(
+        return Object.values(this.load().processedBookmarks).sort(
             (a, b) => new Date(b.pubDate).getTime() - new Date(a.pubDate).getTime()
         );
     }
 
     getLastRun(): string | null {
-        this.state = this.load();
-        return this.state.lastRun;
+        return this.load().lastRun;
     }
 
     /** Update Spotify alone, preserving episode identity and the last pipeline run. */
     updateSpotify(bookmarkId: string, spotify: SpotifyUploadState): void {
-        this.state = this.load();
-        const episode = this.state.processedBookmarks[bookmarkId];
-        if (!episode) throw new Error("Episode not found");
-        episode.spotify = spotify;
-        this.save();
+        this.mutate(state => {
+            const episode = state.processedBookmarks[bookmarkId];
+            if (!episode) throw new Error("Episode not found");
+            episode.spotify = spotify;
+        });
     }
 
     updateLastRun(): void {
-        this.state.lastRun = new Date().toISOString();
-        this.save();
+        this.mutate(state => {
+            state.lastRun = new Date().toISOString();
+        });
     }
 
     removeProcessed(bookmarkId: string): boolean {
-        this.state = this.load();
-        if (bookmarkId in this.state.processedBookmarks) {
-            delete this.state.processedBookmarks[bookmarkId];
-            this.save();
+        return this.mutate(state => {
+            if (!(bookmarkId in state.processedBookmarks)) return null;
+            delete state.processedBookmarks[bookmarkId];
             return true;
-        }
-        return false;
+        }) === true;
     }
 
     updateProcessedTitle(bookmarkId: string, title: string): ProcessedBookmark | null {
-        this.state = this.load();
-        const bookmark = this.state.processedBookmarks[bookmarkId];
-        if (!bookmark) {
-            return null;
-        }
-
-        const updated = { ...bookmark, title };
-        this.state.processedBookmarks[bookmarkId] = updated;
-        this.save();
-        return updated;
+        return this.mutate(state => {
+            const bookmark = state.processedBookmarks[bookmarkId];
+            if (!bookmark) return null;
+            bookmark.title = title;
+            return bookmark;
+        });
     }
 }
