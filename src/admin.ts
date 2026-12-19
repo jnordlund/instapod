@@ -607,88 +607,142 @@ function renderAdminPage(): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
 <title>Instapod Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg: #0f1117;
-  --surface: #1a1d27;
-  --surface2: #242837;
-  --border: #2e3348;
-  --text: #e1e4ed;
-  --text2: #8b90a5;
-  --accent: #6c63ff;
-  --accent2: #8b83ff;
-  --danger: #ef4444;
-  --success: #22c55e;
-  --warning: #f59e0b;
-  --radius: 12px;
+  --bg: #f6f4ef;
+  --surface: #ffffff;
+  --surface2: #efece5;
+  --input-bg: #fbfaf7;
+  --border: #e3ded4;
+  --border-strong: #ccc5b7;
+  --text: #191917;
+  --text2: #5f5d57;
+  --accent: #1f4e43;
+  --accent-hover: #173d34;
+  --accent-fg: #f7f5f0;
+  --accent-soft: rgba(31, 78, 67, 0.09);
+  --accent-soft-hover: rgba(31, 78, 67, 0.16);
+  --accent-text: #1f4e43;
+  --danger: #b42318;
+  --danger-soft: rgba(180, 35, 24, 0.08);
+  --danger-text: #b42318;
+  --success: #1f6b48;
+  --success-soft: rgba(31, 107, 72, 0.1);
+  --warning: #9a5b13;
+  --warning-soft: rgba(154, 91, 19, 0.11);
+  --focus: rgba(31, 78, 67, 0.32);
+  --shadow-pop: 0 10px 28px rgba(25, 25, 23, 0.1);
+  --backdrop: rgba(25, 25, 23, 0.45);
+  --radius: 10px;
   --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
 }
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131412;
+    --surface: #1b1d1a;
+    --surface2: #242722;
+    --input-bg: #151714;
+    --border: #2c2f2a;
+    --border-strong: #3d413a;
+    --text: #eae8e2;
+    --text2: #9d9b93;
+    --accent: #74a38f;
+    --accent-hover: #84b39f;
+    --accent-fg: #0f1412;
+    --accent-soft: rgba(116, 163, 143, 0.13);
+    --accent-soft-hover: rgba(116, 163, 143, 0.22);
+    --accent-text: #92bfa9;
+    --danger: #d95b55;
+    --danger-soft: rgba(217, 91, 85, 0.13);
+    --danger-text: #f08d88;
+    --success: #63b387;
+    --success-soft: rgba(99, 179, 135, 0.14);
+    --warning: #dba354;
+    --warning-soft: rgba(219, 163, 84, 0.14);
+    --focus: rgba(116, 163, 143, 0.38);
+    --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.45);
+    --backdrop: rgba(0, 0, 0, 0.65);
+  }
+}
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
   font-family: var(--font);
   background: var(--bg);
   color: var(--text);
-  line-height: 1.6;
+  line-height: 1.55;
   min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
 }
 .container {
-  max-width: 960px;
+  max-width: 940px;
   margin: 0 auto;
-  padding: 24px 20px;
+  padding: 24px 20px 48px;
 }
 header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 32px;
-  padding-bottom: 20px;
+  margin-bottom: 24px;
+  padding-bottom: 18px;
   border-bottom: 1px solid var(--border);
 }
 header h1 {
-  font-size: 1.5rem;
-  font-weight: 700;
-  background: linear-gradient(135deg, var(--accent), var(--accent2));
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--text);
 }
 .badge {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 12px;
+  padding: 4px 10px;
   border-radius: 999px;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 500;
+  border: 1px solid transparent;
 }
-.badge.ok { background: rgba(34,197,94,0.15); color: var(--success); }
-.badge.running { background: rgba(108,99,255,0.15); color: var(--accent2); }
-.badge.warning { background: rgba(245,158,11,0.16); color: var(--warning); }
+.badge.ok { background: var(--success-soft); color: var(--success); }
+.badge.running { background: var(--accent-soft); color: var(--accent-text); }
+.badge.warning { background: var(--warning-soft); color: var(--warning); }
 
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 24px;
-  margin-bottom: 20px;
+  padding: 22px 24px;
+  margin-bottom: 18px;
 }
 .card h2 {
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   font-weight: 600;
+  letter-spacing: -0.015em;
   margin-bottom: 16px;
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.card h2 .icon { font-size: 1.2rem; }
+.card h2 .icon {
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+}
 
 .setup-hero {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(220px, 0.8fr);
-  gap: 18px;
+  gap: 16px;
   align-items: stretch;
-  margin-bottom: 20px;
+  margin-bottom: 18px;
 }
 @media (max-width: 760px) { .setup-hero { grid-template-columns: 1fr; } }
 .setup-panel {
@@ -698,8 +752,10 @@ header h1 {
   padding: 22px;
 }
 .setup-panel h2 {
-  font-size: 1.2rem;
-  margin-bottom: 8px;
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin-bottom: 6px;
 }
 .setup-panel p {
   color: var(--text2);
@@ -709,11 +765,14 @@ header h1 {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
 }
 .setup-progress .big {
-  font-size: 2.2rem;
-  font-weight: 700;
+  font-family: var(--font-display);
+  font-size: 2.3rem;
+  font-weight: 500;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
 }
 .setup-progress .caption {
   color: var(--text2);
@@ -729,7 +788,7 @@ header h1 {
   grid-template-columns: auto 1fr;
   gap: 10px;
   padding: 12px;
-  background: var(--bg);
+  background: var(--input-bg);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -741,20 +800,21 @@ header h1 {
   align-items: center;
   justify-content: center;
   font-size: 0.8rem;
-  font-weight: 700;
+  font-weight: 600;
   background: var(--surface2);
   color: var(--text2);
 }
-.setup-step.complete .mark { background: rgba(34,197,94,0.15); color: var(--success); }
-.setup-step.missing .mark { background: rgba(245,158,11,0.16); color: var(--warning); }
-.setup-step.blocked .mark { background: rgba(239,68,68,0.14); color: var(--danger); }
-.setup-step.optional .mark { background: rgba(139,144,165,0.14); color: var(--text2); }
+.setup-step.complete .mark { background: var(--success-soft); color: var(--success); }
+.setup-step.missing .mark { background: var(--warning-soft); color: var(--warning); }
+.setup-step.blocked .mark { background: var(--danger-soft); color: var(--danger-text); }
+.setup-step.optional .mark { background: var(--surface2); color: var(--text2); }
 .setup-step .title {
-  font-weight: 600;
+  font-weight: 500;
+  font-size: 0.92rem;
 }
 .setup-step .detail {
   color: var(--text2);
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   margin-top: 2px;
 }
 .setup-actions {
@@ -778,21 +838,21 @@ header h1 {
 .status-bar {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 16px;
-  margin-bottom: 20px;
+  gap: 14px;
+  margin-bottom: 22px;
 }
 .stat {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 16px 20px;
+  padding: 15px 18px;
 }
 .stat .label { font-size: 0.8rem; color: var(--text2); margin-bottom: 4px; }
-.stat .value { font-size: 1.4rem; font-weight: 700; }
+.stat .value { font-size: 1.35rem; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .capacity-heading { display: flex; align-items: center; justify-content: space-between; }
 .capacity-refresh { background: none; border: 0; color: var(--text2); cursor: pointer; font-size: 1rem; padding: 0 4px; }
 .capacity-refresh:hover { color: var(--text); }
-#spotifyMeter { width: 100%; height: 6px; appearance: none; border: 0; border-radius: 6px; background: var(--border); --fill: var(--success); }
+#spotifyMeter { width: 100%; height: 5px; appearance: none; border: 0; border-radius: 6px; background: var(--border); --fill: var(--success); }
 #spotifyMeter:not([hidden]) { display: block; margin: 8px 0; }
 #spotifyMeter[data-full="true"] { --fill: var(--warning); }
 #spotifyMeter::-webkit-progress-bar { background: var(--border); border-radius: 6px; }
@@ -802,60 +862,62 @@ header h1 {
 #spotifyCapacityNote { margin-top: 0; }
 .spotify-limit { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; border-top: 1px solid var(--border); padding-top: 14px; }
 .spotify-switch { display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 0.9rem; font-weight: 500; }
-.spotify-switch input { appearance: none; flex: none; width: 36px; height: 21px; padding: 3px; border-radius: 16px; background: #555b72; cursor: pointer; }
-.spotify-switch input::before { content: ""; display: block; width: 15px; height: 15px; border-radius: 50%; background: white; }
+.spotify-switch input { appearance: none; flex: none; width: 36px; height: 21px; padding: 3px; border-radius: 16px; background: var(--border-strong); cursor: pointer; transition: background-color 150ms ease; }
+.spotify-switch input::before { content: ""; display: block; width: 15px; height: 15px; border-radius: 50%; background: #ffffff; }
 .spotify-switch input:checked { background: var(--accent); }
 .spotify-switch input:checked::before { transform: translateX(15px); }
-.spotify-switch input:focus-visible { outline: 2px solid var(--accent2); outline-offset: 3px; }
-#spotifyReview { margin: auto; width: min(440px, 92vw); padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); overflow-wrap: anywhere; }
-#spotifyReview::backdrop { background: rgba(0, 0, 0, 0.65); }
-#spotifyReview h2 { font-size: 1.1rem; }
+.spotify-switch input:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+#spotifyReview { margin: auto; width: min(440px, 92vw); padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); overflow-wrap: anywhere; box-shadow: var(--shadow-pop); }
+#spotifyReview::backdrop { background: var(--backdrop); }
+#spotifyReview h2 { font-size: 1.08rem; font-weight: 600; }
 #spotifyReview p { margin: 12px 0; font-size: 0.9rem; }
 #spotifyReview form { margin-top: 20px; display: flex; justify-content: flex-end; gap: 10px; }
 @media (max-width: 600px) {
   .spotify-limit { grid-template-columns: 1fr; }
   .status-bar { grid-template-columns: 1fr 1fr; gap: 10px; }
-  .stat { padding: 12px; }
-  .stat .value { font-size: 1.1rem; }
-  .tabs .tab { padding: 10px 4px; font-size: 0.77rem; }
+  .stat { padding: 12px 14px; }
+  .stat .value { font-size: 1.15rem; }
+  .tabs { gap: 16px; }
+  .tabs .tab { padding: 10px 2px; font-size: 0.82rem; }
 }
 
 /* Buttons */
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 8px 18px;
-  border: none;
+  padding: 8px 16px;
+  border: 1px solid transparent;
   border-radius: 8px;
   font-family: var(--font);
   font-size: 0.85rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .btn:hover { transform: translateY(-1px); }
 .btn:active { transform: translateY(0); }
 .btn:disabled {
-  opacity: 0.55;
+  opacity: 0.52;
   cursor: not-allowed;
   transform: none;
-  box-shadow: none;
 }
+.btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .btn-primary {
-  background: linear-gradient(135deg, var(--accent), var(--accent2));
-  color: #fff;
+  background: var(--accent);
+  color: var(--accent-fg);
 }
-.btn-primary:hover { box-shadow: 0 4px 16px rgba(108,99,255,0.3); }
-.btn-danger { background: var(--danger); color: #fff; }
-.btn-danger:hover { box-shadow: 0 4px 16px rgba(239,68,68,0.3); }
+.btn-primary:hover:enabled { background: var(--accent-hover); }
+.btn-danger { background: var(--danger); color: #ffffff; }
+.btn-danger:hover:enabled { opacity: 0.92; }
 .btn-ghost {
   background: transparent;
   color: var(--text2);
-  border: 1px solid var(--border);
+  border-color: var(--border);
 }
-.btn-ghost:hover { background: var(--surface2); color: var(--text); }
-.btn-sm { padding: 5px 12px; font-size: 0.78rem; }
+.btn-ghost:hover:enabled { background: var(--surface2); border-color: var(--border-strong); color: var(--text); }
+.btn-sm { padding: 5px 12px; font-size: 0.8rem; }
 
 .tts-check {
   border: 1px solid var(--border);
@@ -864,10 +926,11 @@ header h1 {
   margin-top: 6px;
   font-size: 0.82rem;
   color: var(--text2);
+  background: var(--input-bg);
 }
-.tts-check[data-state="checking"] { border-color: var(--accent); color: var(--accent); }
+.tts-check[data-state="checking"] { border-color: var(--accent); color: var(--accent-text); }
 .tts-check[data-state="verified"] { border-color: var(--success); color: var(--success); }
-.tts-check[data-state="failed"] { border-color: var(--danger); color: var(--danger); }
+.tts-check[data-state="failed"] { border-color: var(--danger); color: var(--danger-text); }
 .tts-check-title { display: block; font-weight: 600; }
 .tts-check-detail { display: block; color: var(--text2); margin-top: 4px; }
 .tts-model-picker { display: flex; gap: 8px; }
@@ -882,33 +945,39 @@ header h1 {
   gap: 14px;
 }
 @media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } }
-.form-group { display: flex; flex-direction: column; gap: 4px; }
+.form-group { display: flex; flex-direction: column; gap: 5px; }
 .form-group.full { grid-column: 1 / -1; }
 .form-group label {
-  font-size: 0.78rem;
+  font-size: 0.83rem;
   font-weight: 500;
   color: var(--text2);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 .form-group input, .form-group select, .form-group textarea {
   padding: 9px 12px;
-  background: var(--bg);
+  background: var(--input-bg);
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--text);
   font-family: var(--font);
   font-size: 0.9rem;
   outline: none;
-  transition: border-color 0.15s;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 .form-group input:focus, .form-group select:focus, .form-group textarea:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus);
 }
 .form-help {
-  margin-top: 4px;
-  font-size: 0.75rem;
+  margin-top: 3px;
+  font-size: 0.78rem;
   color: var(--text2);
+  line-height: 1.45;
+}
+.form-help code {
+  background: var(--surface2);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.76rem;
 }
 .field-with-action {
   display: flex;
@@ -933,9 +1002,9 @@ header h1 {
   font-size: 0.9rem;
   font-weight: 500;
 }
-.checkbox-row input { width: 16px; height: 16px; }
+.checkbox-row input { width: 16px; height: 16px; accent-color: var(--accent); }
 /* Spotify settings */
-.spotify-card { --muted: #a7aec4; --target: 36px; overflow-wrap: anywhere; }
+.spotify-card { --muted: var(--text2); --target: 36px; overflow-wrap: anywhere; }
 .spotify-card [hidden] { display: none; }
 .spotify-heading, .spotify-release, .spotify-actions {
   display: flex;
@@ -943,8 +1012,8 @@ header h1 {
   gap: 10px;
 }
 .spotify-heading { flex-wrap: wrap; }
-.spotify-heading h2 { margin: 0; line-height: 1.3; letter-spacing: -0.025em; }
-.spotify-mark { flex: none; width: 38px; height: 38px; }
+.spotify-heading h2 { margin: 0; line-height: 1.3; letter-spacing: -0.02em; }
+.spotify-mark { flex: none; width: 36px; height: 36px; }
 #spotifyStatus { flex: 1 1 140px; min-width: 0; }
 #spotifyStatusMain, .spotify-version, #spotifyStatusDetail, #spotifyCliPathHint {
   font-size: 0.81rem;
@@ -953,7 +1022,7 @@ header h1 {
 }
 #spotifyStatusMain { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
 #spotifyStatusMain::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-#spotifyStatus.status-ok #spotifyStatusMain { color: #5ed69c; }
+#spotifyStatus.status-ok #spotifyStatusMain { color: var(--success); }
 #spotifyStatusDetail:not(:empty) { margin-top: 10px; }
 .spotify-release {
   flex-wrap: wrap;
@@ -981,8 +1050,8 @@ header h1 {
 .spotify-release a svg { width: 13px; height: 13px; vertical-align: -1px; color: var(--muted); }
 .spotify-version { font-weight: 400; font-variant-numeric: tabular-nums; }
 #spotifyVersion:not(:empty) + #spotifyVersionDetail:not(:empty)::before { content: '·'; margin: 0 6px; color: var(--muted); }
-#spotifyVersionDetail[data-state="available"] { color: #f8b759; }
-#spotifyVersionDetail[data-state="error"], #spotifyStatus.status-error #spotifyStatusMain { color: #ff999c; }
+#spotifyVersionDetail[data-state="available"] { color: var(--warning); }
+#spotifyVersionDetail[data-state="error"], #spotifyStatus.status-error #spotifyStatusMain { color: var(--danger-text); }
 .spotify-actions { flex-wrap: wrap; gap: 8px; }
 .spotify-card :is(button, summary) {
   display: inline-flex;
@@ -991,18 +1060,19 @@ header h1 {
   min-height: var(--target);
   padding: 0 12px;
   gap: 8px;
-  border: 0;
-  border-radius: 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   background: transparent;
   color: var(--text);
   cursor: pointer;
   touch-action: manipulation;
-  font: 550 0.84rem/1.35 var(--font);
+  font: 500 0.84rem/1.35 var(--font);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
-.spotify-card button:disabled { opacity: 0.6; cursor: default; }
-.spotify-card :is(button, summary, a):focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
-.spotify-card .spotify-primary { background: #6157e8; color: white; }
-#spotifyCheckBtn { background: #8b83ff1c; color: #c1bdff; }
+.spotify-card button:disabled { opacity: 0.55; cursor: default; }
+.spotify-card :is(button, summary, a):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.spotify-card .spotify-primary { background: var(--accent); color: var(--accent-fg); }
+#spotifyCheckBtn { background: var(--accent-soft); color: var(--accent-text); }
 .spotify-card summary { list-style: none; }
 .spotify-card summary::-webkit-details-marker { display: none; }
 .spotify-options { position: relative; }
@@ -1014,16 +1084,16 @@ header h1 {
   inset: calc(100% + 6px) 0 auto auto;
   width: min(208px, 70vw);
   padding: 5px;
-  background: var(--surface2);
-  border: 1px solid #393e52;
-  border-radius: 12px;
-  box-shadow: 0 10px 28px #0005;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-pop);
 }
 .spotify-options button { width: 100%; justify-content: flex-start; font-weight: 500; }
 .spotify-card .spotify-switch { justify-content: space-between; min-height: var(--target); }
 .spotify-card .spotify-switch input { order: 1; }
 .spotify-card .form-group, .spotify-card .form-group > * { min-width: 0; }
-.spotify-card .form-group label { text-transform: none; letter-spacing: 0; font-size: 0.84rem; color: #c4c9d9; }
+.spotify-card .form-group label { font-size: 0.83rem; color: var(--text2); }
 .spotify-card .form-help { color: var(--muted); line-height: 1.5; }
 #spotifyCliPathHint:empty { display: none; }
 .spotify-advanced { grid-column: 1 / -1; border-top: 1px solid var(--border); padding-top: 10px; }
@@ -1046,19 +1116,19 @@ header h1 {
   .spotify-actions { flex-basis: 100%; }
 }
 @media (hover: hover) and (pointer: fine) {
-  .spotify-options :is(summary, button:enabled):hover { background: #ffffff0f; }
-  .spotify-release a:hover, .spotify-advanced summary:hover { color: #c1bdff; }
-  #spotifyCheckBtn:enabled:hover { background: #8b83ff30; }
-  .spotify-primary:enabled:hover { background: var(--accent); }
+  .spotify-options :is(summary, button:enabled):hover { background: var(--surface2); }
+  .spotify-release a:hover, .spotify-advanced summary:hover { color: var(--accent-text); }
+  #spotifyCheckBtn:enabled:hover { background: var(--accent-soft-hover); }
+  .spotify-primary:enabled:hover { background: var(--accent-hover); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .spotify-card :is(button, summary), .spotify-switch input::before { transition: transform 140ms cubic-bezier(.23, 1, .32, 1); }
+  .spotify-card :is(button, summary), .spotify-switch input::before { transition: transform 140ms cubic-bezier(.23, 1, .32, 1), background-color 140ms ease; }
   .spotify-card :is(button:enabled, summary):active:not(:focus-visible) { transform: scale(.97); }
   .spotify-switch input:focus-visible::before { transition: none; }
 }
 .auth-panel { display: none; margin-top: 12px; gap: 12px; }
 .auth-panel.active { display: grid; }
-.auth-panel a { display: flex; align-items: center; min-height: var(--target); color: #c1bdff; font-size: 0.9rem; }
+.auth-panel a { display: flex; align-items: center; min-height: var(--target); color: var(--accent-text); font-size: 0.9rem; }
 .auth-panel textarea { width: 100%; resize: vertical; }
 .auth-panel > div:last-child { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 
@@ -1067,9 +1137,9 @@ header h1 {
   --target: 38px;
   --column-gap: 12px;
   --spotify-width: 112px;
-  --muted: #a2a8be;
-  padding: 0 17px 5px;
-  line-height: 1.38;
+  --muted: var(--text2);
+  padding: 0 20px 6px;
+  line-height: 1.4;
 }
 .episode-grid {
   display: grid;
@@ -1081,7 +1151,7 @@ header h1 {
 .playlist-heading {
   min-height: 52px;
   border-bottom: 1px solid var(--border);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   font-weight: 500;
   color: var(--muted);
 }
@@ -1089,8 +1159,8 @@ header h1 {
   grid-column: 1 / 3;
   color: var(--text);
   margin: 0;
-  padding-left: 3px;
-  letter-spacing: -0.03em;
+  padding-left: 2px;
+  letter-spacing: -0.02em;
 }
 .playlist-heading span { padding-left: 6px; }
 .playlist:has(#spotifyColumn[hidden]) .episode-grid { grid-template-columns: var(--target) minmax(0, 1fr) var(--target); }
@@ -1098,7 +1168,7 @@ header h1 {
 .episode-item + .episode-item { border-top: 1px solid var(--border); }
 .episode-info { padding: 10px 0; overflow-wrap: anywhere; }
 .episode-title {
-  font-size: 0.92rem;
+  font-size: 0.94rem;
   font-weight: 500;
   letter-spacing: -0.015em;
   text-wrap: pretty;
@@ -1107,8 +1177,8 @@ header h1 {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 7px;
-  margin-top: 4px;
-  font-size: 0.78rem;
+  margin-top: 3px;
+  font-size: 0.79rem;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
@@ -1130,25 +1200,27 @@ header h1 {
   touch-action: manipulation;
 }
 .episode-list button:disabled { opacity: 0.5; cursor: not-allowed; }
-.episode-list button:focus-visible { outline: 2px solid var(--accent2); outline-offset: 1px; }
+.episode-list button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .episode-list svg { width: 16px; height: 16px; flex: none; }
 .episode-play span {
   display: grid;
   place-items: center;
-  width: 33px;
-  height: 33px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
-  background: #292e40;
+  background: var(--surface2);
+  border: 1px solid var(--border);
   color: var(--text);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
-.episode-play svg { width: 14px; height: 14px; fill: currentColor; }
-.episode-play[data-playing="true"] span { background: var(--accent); color: white; }
+.episode-play svg { width: 13px; height: 13px; fill: currentColor; }
+.episode-play[data-playing="true"] span { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 .episode-delete { grid-column: -2; }
 .episode-delete svg { width: 17px; height: 17px; }
 .episode-grid .episode-status { justify-content: flex-start; padding: 0 6px; }
-.episode-uploaded svg { color: #5ed69c; stroke-width: 2.6; }
-.episode-grid .episode-progress { color: #ada6ff; }
-.episode-grid .episode-review { color: #f8b759; }
+.episode-uploaded svg { color: var(--success); stroke-width: 2.4; }
+.episode-grid .episode-progress { color: var(--accent-text); }
+.episode-grid .episode-review { color: var(--warning); }
 .episode-review svg:last-child { width: 13px; }
 .episode-review[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
 .episode-panel:not([hidden]), .episode-playback:not([hidden]) {
@@ -1164,21 +1236,21 @@ header h1 {
 .episode-panel strong { display: block; color: var(--text); font-weight: 600; }
 .episode-panel pre { white-space: pre-wrap; font: inherit; }
 .episode-panel button { border: 1px solid var(--border); padding: 0 12px; color: var(--text); }
-.episode-panel .episode-confirm, .episode-delete[aria-expanded="true"] { color: #ff8587; }
+.episode-panel .episode-confirm, .episode-delete[aria-expanded="true"] { color: var(--danger-text); }
 .episode-panel.episode-undo:not([hidden]) { min-height: 70px; padding: 8px; }
-.episode-undo button { color: #ada6ff; }
-.spotify-retry-issue { color: #f8b759; margin-top: 4px; }
+.episode-undo button { color: var(--accent-text); }
+.spotify-retry-issue { color: var(--warning); margin-top: 4px; }
 .episode-playback { flex-wrap: wrap; font-variant-numeric: tabular-nums; }
-.episode-playback input { flex: 1; min-width: 0; accent-color: var(--accent2); cursor: pointer; }
+.episode-playback input { flex: 1; min-width: 0; accent-color: var(--accent); cursor: pointer; }
 .episode-playback-error:not(:empty) { flex-basis: 100%; }
 .episode-playback-error:empty { display: none; }
-.episode-playback-error, .field-error { color: #fca5a5; font-size: 0.82rem; }
-.form-group [aria-invalid="true"] { border-color: #fca5a5; }
+.episode-playback-error, .field-error { color: var(--danger-text); font-size: 0.82rem; }
+.form-group [aria-invalid="true"] { border-color: var(--danger); }
 .import-status { margin-top: 4px; }
 @media (hover: hover) and (pointer: fine) {
-  .episode-play:hover span { background: var(--accent); color: white; }
-  .episode-delete:enabled:hover, .episode-confirm:enabled:hover { background: #ef44441a; color: #ff8587; }
-  .episode-review:hover { background: #f59e0b14; }
+  .episode-play:hover span { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  .episode-delete:enabled:hover, .episode-confirm:enabled:hover { background: var(--danger-soft); color: var(--danger-text); }
+  .episode-review:hover { background: var(--warning-soft); }
   .episode-panel button:enabled:not(.episode-confirm):hover { background: var(--surface2); }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -1190,25 +1262,25 @@ header h1 {
   .episode-playback input { height: 44px; }
 }
 @media (max-width: 600px) {
-  .playlist { --column-gap: 5px; --spotify-width: 52px; padding-inline: 8px; }
+  .playlist { --column-gap: 5px; --spotify-width: 52px; padding-inline: 10px; }
   .playlist-heading span { padding: 0; text-align: center; }
   .episode-grid .episode-status { padding: 0; justify-content: center; gap: 2px; }
   .episode-status span { display: none; }
-  .episode-title { font-size: 0.86rem; }
-  .episode-meta { font-size: 0.75rem; }
+  .episode-title { font-size: 0.88rem; }
+  .episode-meta { font-size: 0.76rem; }
   .episode-panel:not([hidden]), .episode-playback:not([hidden]) { padding-inline: 8px; }
   .episode-panel > div { flex-basis: 100%; }
 }
 @media (max-width: 465px) {
-  .playlist { --column-gap: 3px; --spotify-width: 46px; padding-inline: 4px; }
-  .playlist-heading h2 { padding-left: 8px; }
+  .playlist { --column-gap: 3px; --spotify-width: 46px; padding-inline: 8px; }
+  .playlist-heading h2 { padding-left: 4px; }
   .episode-source { order: -1; flex-basis: 100%; }
   .episode-source::before { display: none; }
   .episode-play span { width: 29px; height: 29px; }
 }
 @media (max-width: 350px) {
-  .playlist { margin-inline: -12px; --column-gap: 2px; --spotify-width: 44px; }
-  .episode-title { font-size: 0.83rem; }
+  .playlist { margin-inline: -8px; --column-gap: 2px; --spotify-width: 44px; }
+  .episode-title { font-size: 0.84rem; }
 }
 
 /* Toast */
@@ -1217,19 +1289,21 @@ header h1 {
   top: 24px;
   right: 24px;
   max-width: calc(100vw - 48px);
-  padding: 12px 20px;
-  border-radius: 10px;
+  padding: 11px 18px;
+  border-radius: 8px;
   font-size: 0.85rem;
   font-weight: 500;
-  color: #fff;
+  color: #ffffff;
+  box-shadow: var(--shadow-pop);
   opacity: 0;
   transform: translateY(-10px);
-  transition: all 0.3s ease;
+  transition: opacity 220ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
   z-index: 100;
+  pointer-events: none;
 }
 .toast.show { opacity: 1; transform: translateY(0); }
 .toast.success { background: var(--success); }
-.toast.warning { background: var(--warning); color: #14161f; }
+.toast.warning { background: var(--warning); color: #ffffff; }
 .toast.error { background: var(--danger); }
 
 /* Section toggle */
@@ -1249,28 +1323,37 @@ header h1 {
 /* Tabs */
 .tabs {
   display: flex;
-  gap: 2px;
+  gap: 24px;
   margin-bottom: 20px;
-  background: var(--surface);
-  border-radius: var(--radius);
-  padding: 4px;
-  border: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
 }
 .tab {
-  flex: 1;
-  padding: 10px;
-  text-align: center;
-  font-size: 0.85rem;
-  font-weight: 600;
-  border-radius: 8px;
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  padding: 10px 2px;
+  font-family: var(--font);
+  font-size: 0.9rem;
+  font-weight: 500;
   cursor: pointer;
   color: var(--text2);
-  transition: all 0.2s;
+  white-space: nowrap;
+  transition: color 150ms ease, border-color 150ms ease;
 }
+.tab[hidden] { display: none; }
 .tab:hover { color: var(--text); }
 .tab.active {
-  background: var(--accent);
-  color: #fff;
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+.tab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  border-radius: 4px;
 }
 .tab-content { display: none; }
 .tab-content.active { display: block; }
@@ -1284,31 +1367,32 @@ header h1 {
 }
 .log-viewer {
   margin: 0;
-  padding: 12px;
+  padding: 14px;
   min-height: 220px;
   max-height: 480px;
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg);
+  background: var(--input-bg);
   color: var(--text);
-  font-family: Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
   font-size: 0.78rem;
-  line-height: 1.45;
+  line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
 }
 .log-meta {
   color: var(--text2);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .spinner {
   display: inline-block;
   width: 14px;
   height: 14px;
-  border: 2px solid rgba(255,255,255,0.3);
-  border-top-color: #fff;
+  border: 2px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
   border-radius: 50%;
   animation: spin 0.6s linear infinite;
 }
@@ -1319,12 +1403,18 @@ header h1 {
   padding: 40px 20px;
   color: var(--text2);
 }
+@media (prefers-reduced-motion: reduce) {
+  .btn, .form-group input, .form-group select, .form-group textarea, .episode-play span, .toast, .tab {
+    transition: none;
+  }
+  .btn:hover { transform: none; }
+}
 </style>
 </head>
 <body>
 <div class="container">
   <header>
-    <h1>🎙️ Instapod</h1>
+    <h1>Instapod</h1>
     <div style="display:flex;gap:10px;align-items:center;">
       <span class="badge ok" id="statusBadge">● Online</span>
       <button class="btn btn-ghost btn-sm" onclick="doLogout()">Logout</button>
@@ -1362,15 +1452,15 @@ header h1 {
   </div>
 
   <!-- Tabs -->
-  <div class="tabs">
-    <div class="tab active" onclick="switchTab('setup')">Setup</div>
-    <div class="tab" onclick="switchTab('episodes')">Episodes</div>
-    <div class="tab" onclick="switchTab('config')">Configuration</div>
-    <div class="tab" onclick="switchTab('logs')">Logs</div>
+  <div class="tabs" role="tablist">
+    <button type="button" class="tab active" onclick="switchTab('episodes')">Episodes</button>
+    <button type="button" class="tab" id="tabBtnSetup" onclick="switchTab('setup')" hidden>Setup</button>
+    <button type="button" class="tab" onclick="switchTab('config')">Configuration</button>
+    <button type="button" class="tab" onclick="switchTab('logs')">Logs</button>
   </div>
 
   <!-- Setup tab -->
-  <div class="tab-content active" id="tab-setup">
+  <div class="tab-content" id="tab-setup">
     <div class="setup-hero">
       <div class="setup-panel">
         <h2>Finish first-run setup</h2>
@@ -1480,7 +1570,7 @@ header h1 {
   </div>
 
   <!-- Episodes tab -->
-  <div class="tab-content" id="tab-episodes">
+  <div class="tab-content active" id="tab-episodes">
     <div class="card playlist">
       <div class="episode-grid playlist-heading">
         <h2 id="episodesHeading">Episodes</h2>
@@ -1502,7 +1592,7 @@ header h1 {
   <!-- Logs tab -->
   <div class="tab-content" id="tab-logs">
     <div class="card">
-      <h2><span class="icon">📜</span> Logs</h2>
+      <h2>Logs</h2>
       <div class="log-toolbar">
         <div class="log-meta" id="logsMeta">Loading...</div>
         <div style="display:flex;align-items:center;gap:10px;">
@@ -1522,7 +1612,7 @@ header h1 {
 
     <!-- Instapaper -->
     <div class="card">
-      <h2><span class="icon">📑</span> Instapaper</h2>
+      <h2>Instapaper</h2>
       <div class="form-grid">
         <div class="form-group">
           <label>Username</label>
@@ -1540,12 +1630,16 @@ header h1 {
           <label>Consumer Secret</label>
           <input type="password" id="cfg-instapaper-consumer_secret">
         </div>
+        <div class="form-group full" style="align-items:flex-start;">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="testCfgInstapaper()" id="cfgInstapaperTestBtn">Test Instapaper</button>
+          <div class="form-help" id="cfgInstapaperTestResult" role="status">Test saved or unsaved credentials against Instapaper.</div>
+        </div>
       </div>
     </div>
 
     <!-- Filters -->
     <div class="card">
-      <h2><span class="icon">🏷️</span> Filters</h2>
+      <h2>Filters</h2>
       <div class="form-grid">
         <div class="form-group full">
           <label>Tags (comma-separated)</label>
@@ -1556,7 +1650,7 @@ header h1 {
 
     <!-- Translation -->
     <div class="card">
-      <h2><span class="icon">🌐</span> Translation</h2>
+      <h2>Translation</h2>
       <div class="form-grid">
         <div class="form-group">
           <label>API Base URL</label>
@@ -1584,14 +1678,18 @@ header h1 {
           <div class="form-help">Use <code>{{target_language}}</code> to insert the selected target language.</div>
         </div>
         <div class="form-group full" style="align-items:flex-start;">
-          <button type="button" class="btn btn-ghost btn-sm" onclick="resetTranslationPrompts()">Reset prompts to default</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="testCfgTranslation()" id="cfgTranslationTestBtn">Test Translation</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="resetTranslationPrompts()">Reset prompts to default</button>
+          </div>
+          <div class="form-help" id="cfgTranslationTestResult" role="status">Use any OpenAI-compatible chat completions API.</div>
         </div>
       </div>
     </div>
 
     <!-- TTS -->
     <div class="card" id="tts-settings">
-      <h2><span class="icon">🗣️</span> Text-to-Speech</h2>
+      <h2>Text-to-Speech</h2>
       <div class="form-grid">
         <div class="form-group">
           <label for="cfg-tts-provider">Provider</label>
@@ -1796,7 +1894,7 @@ header h1 {
 
     <!-- Schedule -->
     <div class="card">
-      <h2><span class="icon">⏰</span> Schedule</h2>
+      <h2>Schedule</h2>
       <div class="form-grid">
         <div class="form-group">
           <label>Run Frequency</label>
@@ -1824,7 +1922,7 @@ header h1 {
 
     <!-- Server & Feed -->
     <div class="card">
-      <h2><span class="icon">📡</span> Server &amp; Feed</h2>
+      <h2>Server &amp; Feed</h2>
       <div class="form-grid">
         <div class="form-group">
           <label>Port</label>
@@ -1859,7 +1957,7 @@ header h1 {
 
     <!-- Admin / Access Control -->
     <div class="card">
-      <h2><span class="icon">🔒</span> Access Control &amp; Security</h2>
+      <h2>Access Control &amp; Security</h2>
       <div class="form-grid">
         <div class="form-group">
           <label>Admin Interface Password</label>
@@ -1890,14 +1988,14 @@ header h1 {
         </div>
         <div class="form-group full">
           <label>Allowed CIDRs (one per line)</label>
-          <textarea id="cfg-admin-cidrs" rows="4" style="padding:9px 12px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font);font-size:0.9rem;outline:none;resize:vertical;width:100%;" placeholder="10.0.0.0/8&#10;172.16.0.0/12&#10;192.168.0.0/16&#10;127.0.0.0/8"></textarea>
+          <textarea id="cfg-admin-cidrs" rows="4" style="resize:vertical;width:100%;" placeholder="10.0.0.0/8&#10;172.16.0.0/12&#10;192.168.0.0/16&#10;127.0.0.0/8"></textarea>
         </div>
       </div>
     </div>
 
     <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:8px; margin-bottom:20px;">
       <button class="btn btn-ghost" onclick="loadConfig()">Discard</button>
-      <button class="btn btn-primary" onclick="saveConfigForm()" id="saveBtn">💾 Save Configuration</button>
+      <button class="btn btn-primary" onclick="saveConfigForm()" id="saveBtn">Save Configuration</button>
     </div>
   </div>
 </div>
@@ -2032,6 +2130,10 @@ function stepMark(status) {
 function renderOnboardingStatus(status) {
   onboardingStatus = status;
 
+  const setupComplete = Boolean(status.runnable && status.firstRunComplete);
+  const setupTabBtn = document.getElementById('tabBtnSetup');
+  if (setupTabBtn) setupTabBtn.hidden = setupComplete;
+
   const required = (status.steps || []).filter(step => step.required);
   const completeRequired = required.filter(step => step.status === 'complete').length;
   const progressValue = document.getElementById('setupProgressValue');
@@ -2071,6 +2173,8 @@ function renderOnboardingStatus(status) {
   if (!initialTabApplied) {
     switchTab(status.runnable ? 'episodes' : 'setup');
     initialTabApplied = true;
+  } else if (setupComplete && document.getElementById('tab-setup')?.classList.contains('active')) {
+    switchTab('episodes');
   }
 }
 
@@ -2370,9 +2474,12 @@ function clearEditedFieldError(event) {
 }
 
 const setupPanel = document.getElementById('tab-setup');
+const configPanel = document.getElementById('tab-config');
 const ttsSettings = document.getElementById('tts-settings');
 const setupFieldId = path => 'setup-' + path.replaceAll('.', '-');
+const cfgFieldId = path => 'cfg-' + path.replaceAll('.', '-');
 setupPanel.addEventListener('input', clearEditedFieldError);
+configPanel.addEventListener('input', clearEditedFieldError);
 
 function syncPlayButton() {
   if (playingEpisodeId === null) return;
@@ -3367,11 +3474,11 @@ async function saveSetupForm() {
   }
 }
 
-async function runSetupTest(buttonId, resultId, url, successMessage) {
+async function runConnectionTest({ container, fieldId, payload, buttonId, defaultLabel, resultId, url, successMessage, summaryEl }) {
   const btn = document.getElementById(buttonId);
   const result = document.getElementById(resultId);
-  clearFieldErrors(setupPanel);
-  document.getElementById('setupSaveResult').textContent = '';
+  clearFieldErrors(container);
+  if (summaryEl) summaryEl.textContent = '';
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> Testing...';
   if (result) result.textContent = 'Testing...';
@@ -3379,47 +3486,79 @@ async function runSetupTest(buttonId, resultId, url, successMessage) {
     const r = await apiFetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildSetupConfigUpdate()),
+      body: JSON.stringify(payload),
     });
     const data = await r.json();
     if (r.ok && data.ok) {
       if (result) result.textContent = successMessage + (data.preview ? ': ' + data.preview : '');
       showToast(successMessage);
     } else {
-      if (result) result.textContent = showFieldErrors(data, setupFieldId) || data.error || 'Test failed';
+      if (result) result.textContent = showFieldErrors(data, fieldId) || data.error || 'Test failed';
     }
   } catch (e) {
     if (result) result.textContent = e.message || 'Network error';
     showToast('Test failed', 'error');
   } finally {
     btn.disabled = false;
-    btn.innerHTML = buttonId === 'setupInstapaperTestBtn' ? 'Test Instapaper' : 'Test Translation';
+    btn.textContent = defaultLabel;
   }
 }
 
 function testInstapaper() {
-  return runSetupTest(
-    'setupInstapaperTestBtn',
-    'setupInstapaperTestResult',
-    '/api/onboarding/test/instapaper',
-    'Instapaper authentication succeeded'
-  );
+  return runConnectionTest({
+    container: setupPanel,
+    fieldId: setupFieldId,
+    payload: buildSetupConfigUpdate(),
+    buttonId: 'setupInstapaperTestBtn',
+    defaultLabel: 'Test Instapaper',
+    resultId: 'setupInstapaperTestResult',
+    url: '/api/onboarding/test/instapaper',
+    successMessage: 'Instapaper authentication succeeded',
+    summaryEl: document.getElementById('setupSaveResult'),
+  });
 }
 
 function testTranslation() {
-  return runSetupTest(
-    'setupTranslationTestBtn',
-    'setupTranslationTestResult',
-    '/api/onboarding/test/translation',
-    'Translation API responded'
-  );
+  return runConnectionTest({
+    container: setupPanel,
+    fieldId: setupFieldId,
+    payload: buildSetupConfigUpdate(),
+    buttonId: 'setupTranslationTestBtn',
+    defaultLabel: 'Test Translation',
+    resultId: 'setupTranslationTestResult',
+    url: '/api/onboarding/test/translation',
+    successMessage: 'Translation API responded',
+    summaryEl: document.getElementById('setupSaveResult'),
+  });
 }
 
-async function saveConfigForm() {
-  const btn = document.getElementById('saveBtn');
-  btn.innerHTML = '<span class="spinner"></span> Saving...';
-  btn.disabled = true;
+function testCfgInstapaper() {
+  return runConnectionTest({
+    container: configPanel,
+    fieldId: cfgFieldId,
+    payload: buildConfigFormUpdate(),
+    buttonId: 'cfgInstapaperTestBtn',
+    defaultLabel: 'Test Instapaper',
+    resultId: 'cfgInstapaperTestResult',
+    url: '/api/onboarding/test/instapaper',
+    successMessage: 'Instapaper authentication succeeded',
+  });
+}
 
+function testCfgTranslation() {
+  return runConnectionTest({
+    container: configPanel,
+    fieldId: cfgFieldId,
+    payload: buildConfigFormUpdate(),
+    buttonId: 'cfgTranslationTestBtn',
+    defaultLabel: 'Test Translation',
+    resultId: 'cfgTranslationTestResult',
+    url: '/api/onboarding/test/translation',
+    successMessage: 'Translation API responded',
+  });
+}
+
+function buildConfigFormUpdate() {
   const tags = getValue('cfg-filters-tags')
     .split(',')
     .map(t => t.trim())
@@ -3427,7 +3566,7 @@ async function saveConfigForm() {
   onSchedulePresetChange();
   const cronExpr = getValue('cfg-schedule-cron').trim() || '*/30 * * * *';
 
-  const update = {
+  return {
     instapaper: {
       username: getValue('cfg-instapaper-username'),
       password: getValue('cfg-instapaper-password'),
@@ -3480,6 +3619,15 @@ async function saveConfigForm() {
     },
     data_dir: currentConfig?.data_dir ?? '/data',
   };
+}
+
+async function saveConfigForm() {
+  const btn = document.getElementById('saveBtn');
+  clearFieldErrors(configPanel);
+  btn.innerHTML = '<span class="spinner"></span> Saving...';
+  btn.disabled = true;
+
+  const update = buildConfigFormUpdate();
 
   try {
     const r = await apiFetch('/api/config', {
@@ -3494,12 +3642,13 @@ async function saveConfigForm() {
       await loadOnboardingStatus();
     } else {
       const data = await r.json().catch(() => ({}));
-      showToast(data.error || 'Failed to save', 'error');
+      const msg = showFieldErrors(data, cfgFieldId) || data.error || 'Failed to save';
+      showToast(msg, 'error');
     }
   } catch (e) {
     showToast('Network error', 'error');
   } finally {
-    btn.innerHTML = '💾 Save Configuration';
+    btn.textContent = 'Save Configuration';
     btn.disabled = false;
   }
 }
