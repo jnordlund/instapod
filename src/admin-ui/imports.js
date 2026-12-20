@@ -32,9 +32,10 @@ function importAction(label, path, prompt) {
 function renderRun(run) {
   const item = historyElement('li', '', 'history-row');
   const summary = historyElement('div', '', 'history-heading');
-  const label = { completed: 'Completed', partial: 'Partial', failed: 'Failed' }[run.status];
+  const held = !run.problem && !run.found && (run.waiting || run.paused);
+  const label = held ? 'Waiting or paused' : { completed: 'Completed', partial: 'Partial', failed: 'Failed' }[run.status];
   summary.append(historyElement('strong', importKinds[run.kind] + ' · ' + formatLogTimestamp(run.finishedAt)),
-    historyElement('span', label, 'badge history-' + run.status));
+    historyElement('span', label, 'badge history-' + (held ? 'partial' : run.status)));
   const stats = [run.found + ' selected', run.imported + ' created', run.failed + ' failed'];
   const pending = run.issues.filter(issue => issue.stage === 'approval').length;
   const spotify = run.issues.filter(issue => issue.stage === 'spotify').length;

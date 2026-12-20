@@ -10,6 +10,7 @@ import { getTtsConfigIssues } from "./tts-config.js";
 
 interface OnboardingStateSnapshot {
     episodeCount: number;
+    createdEpisode?: boolean;
     lastRun: string | null;
 }
 
@@ -73,7 +74,7 @@ export function getOnboardingStatus(
         config.feed.language,
         config.feed.author,
     ]);
-    const firstRunComplete = Boolean(state.lastRun);
+    const firstRunComplete = state.episodeCount > 0 || state.createdEpisode === true;
     const ttsReady = getTtsConfigIssues(config.tts).length === 0;
     const hasAdminPassword = Boolean(config.admin?.password_hash || config.admin?.password);
 
@@ -134,9 +135,9 @@ export function getOnboardingStatus(
             firstRunComplete ? "complete" : runnable ? "missing" : "blocked",
             false,
             firstRunComplete
-                ? "At least one import finished successfully."
+                ? "The first episode has been created."
                 : runnable
-                    ? "Configuration is ready. Run the pipeline once to create the first episode."
+                    ? "No episode has been created yet. Check Imports for waiting or paused articles."
                     : "Complete the required setup before running the pipeline.",
             "Run now"
         ),

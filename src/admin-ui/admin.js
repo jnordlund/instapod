@@ -22,7 +22,10 @@ function switchTab(name) {
   if (name === 'logs') {
     loadLogs(true);
   }
-  if (name === 'imports') loadImports();
+  if (name === 'imports') {
+    loadImports();
+    if (typeof loadHealth === 'function') loadHealth();
+  }
 }
 
 // ── Toast notifications ──
@@ -132,17 +135,12 @@ function renderOnboardingStatus(status) {
   const summary = document.getElementById('setupSummary');
   const blockers = document.getElementById('setupBlockers');
   const stepsEl = document.getElementById('setupSteps');
-  const statusBadge = document.getElementById('statusBadge');
 
   if (progressValue) progressValue.textContent = completeRequired + '/' + required.length;
   if (summary) {
     summary.textContent = status.runnable
-      ? 'Core setup is complete. You can run the pipeline and subscribe to the feed.'
+      ? status.firstRunComplete ? 'Your first episode has been created.' : 'Ready to import. No episode has been created yet.'
       : 'Complete the required steps below before Instapod starts scheduled imports.';
-  }
-  if (statusBadge) {
-    statusBadge.textContent = status.runnable ? '● Ready' : '● Setup needed';
-    statusBadge.className = 'badge ' + (status.runnable ? 'ok' : 'warning');
   }
   if (blockers) {
     blockers.innerHTML = status.blockingIssues && status.blockingIssues.length > 0
@@ -163,7 +161,7 @@ function renderOnboardingStatus(status) {
   updateRunControls();
 
   if (!initialTabApplied) {
-    switchTab(status.runnable ? 'episodes' : 'setup');
+    switchTab(setupComplete ? 'episodes' : 'setup');
     initialTabApplied = true;
   } else if (setupComplete && document.getElementById('tab-setup')?.classList.contains('active')) {
     switchTab('episodes');
@@ -178,20 +176,20 @@ function updateRunControls() {
     queued: 'Import queued.',
     running: 'Import running…',
     completed: 'Import completed.',
-    partial: 'Some steps failed. See Imports.',
+    partial: 'Import incomplete. See Imports.',
     failed: 'Import failed. See Imports or Logs.',
   }[importStatus] ?? 'Checking import status…';
   const status = document.getElementById('importStatus');
   if (status.textContent !== statusText) status.textContent = statusText;
   const setupHint = document.getElementById('setupRunHint');
-  const setupHintText = onboardingStatus?.runnable
-    ? statusText || (onboardingStatus.firstRunComplete ? 'You can run the pipeline again manually.' : 'Run once to create the first episode.')
-    : 'Complete the required setup before running the pipeline.';
+  const setupHintText = !onboardingStatus?.runnable ? 'Complete the required setup before running the pipeline.'
+    : !busy && !onboardingStatus.firstRunComplete ? 'No episode yet. See Imports for the last check and any waiting articles.'
+    : statusText || 'You can run the pipeline again manually.';
   if (setupHint.textContent !== setupHintText) setupHint.textContent = setupHintText;
   const label = startingImport ? 'Requesting import…'
     : importStatus === 'queued' ? 'Queued…'
     : importStatus === 'running' ? 'Running…' : '▶ Run Now';
-  document.querySelectorAll('#tab-imports button').forEach(button => { button.disabled = !canRun; });
+  document.querySelectorAll('#tab-imports button').forEach(button => { if (!button.dataset.navigation) button.disabled = !canRun; });
   for (const id of ['triggerBtn', 'setupRunBtn']) {
     const btn = document.getElementById(id);
     if (btn.textContent.trim() !== label) btn.textContent = label;
@@ -226,6 +224,7 @@ async function loadStatus() {
     importStatus = data.importStatus;
     updateRunControls();
     if (finished) {
+      if (typeof loadHealth === 'function') loadHealth();
       loadEpisodes();
       loadOnboardingStatus();
       if (document.getElementById('tab-imports').classList.contains('active')) loadImports();

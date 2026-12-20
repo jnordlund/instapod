@@ -8,20 +8,37 @@ import { createAdminRouter } from "./admin.js";
 import { renderLandingPage } from "./landing.js";
 import { isFeedAccessAllowed, isFeedAccessEnabled } from "./feed-access.js";
 import { sendAudio } from "./audio.js";
+import { HealthMonitor } from "./health.js";
 import type { ImportRunner } from "./scheduler.js";
 
 export function createServer(
     config: AppConfig,
     state: StateManager,
     imports: ImportRunner,
-    onConfigChanged?: (config: AppConfig) => void
+    onConfigChanged?: (config: AppConfig) => void,
+    monitor?: HealthMonitor,
 ) {
     const app = express();
     app.set("trust proxy", config.server.trusted_proxies ?? false);
     const audioDir = resolve(join(config.data_dir, "audio"));
 
     // Ensure audio directory exists
-    mkdirSync(audioDir, { recursive: true });
+    try {
+        mkdirSync(audioDir, { recursive: true });
+    } catch {
+        // The background check reports unavailable storage. Keep liveness and admin accessible.
+        console.error("[server] Cannot prepare the audio directory. Check storage in admin.");
+    }
+    const health = monitor ?? new HealthMonitor(config, state, imports);
+    if (!monitor) void health.refresh();
+
+    // Liveness must work even when storage or external services are unavailable.
+    app.get("/healthz", (_req, res) => {
+        res.set("Cache-Control", "no-store").json({ status: "ok" });
+    });
+    app.get("/health", (_req, res) => {
+        res.set("Cache-Control", "no-store").json(health.snapshot().summary);
+    });
 
     // JSON body parsing for admin API (limit size to prevent abuse)
     app.use(express.json({ limit: "1mb" }));
@@ -29,10 +46,14 @@ export function createServer(
     // Mutable config reference for admin updates
     let currentConfig = config;
     const getConfig = () => currentConfig;
-    const setConfig = (c: AppConfig) => { currentConfig = c; };
+    const setConfig = (c: AppConfig) => {
+        currentConfig = c;
+        health.configure(c);
+    };
+    imports.onFinished = () => health.libraryChanged();
 
     // ── Admin routes ──
-    app.use(createAdminRouter(getConfig, setConfig, state, imports, onConfigChanged));
+    app.use(createAdminRouter(getConfig, setConfig, state, imports, onConfigChanged, health));
 
     app.get("/", (_req, res) => {
         res.set("Content-Type", "text/html; charset=utf-8");
@@ -98,17 +119,6 @@ export function createServer(
             return;
         }
         sendAudio(res, next, audioDir, req.params.filename);
-    });
-
-    /**
-     * GET /health — healthcheck endpoint
-     */
-    app.get("/health", (_req, res) => {
-        res.json({
-            status: "ok",
-            lastRun: state.getLastRun(),
-            episodeCount: state.getProcessedBookmarks().length,
-        });
     });
 
     return app;

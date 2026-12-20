@@ -37,7 +37,7 @@ export function registerAdminUi(router: Router): void {
         });
     });
 
-    for (const asset of ["admin.css", "admin.js", "imports.css", "imports.js"]) {
+    for (const asset of ["admin.css", "admin.js", "imports.css", "imports.js", "health.js"]) {
         router.get(`/admin/assets/${asset}`, (_req, res) => {
             res.set("Cache-Control", "private, no-store").sendFile(asset, { root: uiRoot });
         });

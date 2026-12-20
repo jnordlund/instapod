@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AppConfig, ImportRequest } from "./types.js";
 import { isAudioFilename, sendAudio } from "./audio.js";
+import { HealthMonitor } from "./health.js";
 import type { ImportRunner } from "./scheduler.js";
 import { StateManager, isRetryable } from "./state.js";
 import { RegenerationError, RegenerationManager } from "./regeneration.js";
@@ -51,7 +52,8 @@ export function createAdminRouter(
   setConfig: (c: AppConfig) => void,
   state: StateManager,
   imports: ImportRunner,
-  onConfigChanged?: (config: AppConfig) => void
+  onConfigChanged?: (config: AppConfig) => void,
+  health = new HealthMonitor(getConfig(), state, imports),
 ): Router {
   const router = Router();
   const audioDir = resolve(getConfig().data_dir, "audio");
@@ -93,6 +95,24 @@ export function createAdminRouter(
   router.post("/api/admin/logout", (req, res) => handleLogout(req, res));
 
   registerAdminUi(router);
+
+  router.get("/api/health", (_req, res) => {
+    const { summary, diagnostics } = health.snapshot();
+    res.set("Cache-Control", "private, no-store").json({ ...summary, diagnostics });
+  });
+
+  // Keep diagnostics and setup available without writing a replacement for a lost index.
+  router.use(["/api/trigger", "/api/imports", "/api/deleted", "/api/episodes", "/api/spotify/capacity"], (req, res, next) => {
+    if (!health.recoveryMode) {
+      if (health.storageBlocked && req.method === "POST") {
+        return res.status(409).json({ error: "Check storage in Imports before continuing." });
+      }
+      return next();
+    }
+    if (req.method === "GET" && req.baseUrl === "/api/episodes" && req.path === "/") return res.json([]);
+    if (req.method === "GET" && req.baseUrl === "/api/imports") return res.json({ runs: [], deleted: [], failures: [] });
+    res.status(409).json({ error: "Check library recovery in Imports before continuing." });
+  });
 
   // ── API: Get config (credentials masked) ──
   router.get("/api/config", (_req, res) => {
@@ -144,11 +164,15 @@ export function createAdminRouter(
 
   // ── API: Onboarding status and checks ──
   router.get("/api/onboarding/status", (_req, res) => {
-    const episodes = state.getProcessedBookmarks();
-    res.json(getOnboardingStatus(getConfig(), {
-      episodeCount: episodes.length,
-      lastRun: state.getLastRun(),
-    }));
+    const status = getOnboardingStatus(getConfig(), health.recoveryMode
+      ? health.snapshot().summary : state.getImportStatus());
+    if (health.storageBlocked) {
+      status.runnable = false;
+      status.blockingIssues.push(health.recoveryMode
+        ? "Library recovery required. Open Imports for details."
+        : "Storage unavailable. Open Imports for details.");
+    }
+    res.json(status);
   });
 
   router.post("/api/onboarding/test/instapaper", async (req, res) => {
@@ -385,6 +409,7 @@ export function createAdminRouter(
       }
     }
 
+    health.libraryChanged();
     res.json({ status: "ok", message: "Episode deleted" });
   });
 
@@ -392,7 +417,7 @@ export function createAdminRouter(
   router.get("/api/status", (_req, res) => {
     res.set("Cache-Control", "no-store");
     res.json({
-      ...state.getImportStatus(),
+      ...(health.recoveryMode ? health.snapshot().summary : state.getImportStatus()),
       importStatus: imports.status,
     });
   });
@@ -554,11 +579,7 @@ export function createAdminRouter(
   router.post("/api/trigger", (_req, res) => startImport(res, { kind: "manual" }));
 
   function startImport(res: Response, request: ImportRequest) {
-    const episodes = state.getProcessedBookmarks();
-    const onboarding = getOnboardingStatus(getConfig(), {
-      episodeCount: episodes.length,
-      lastRun: state.getLastRun(),
-    });
+    const onboarding = getOnboardingStatus(getConfig(), state.getImportStatus());
 
     if (!onboarding.runnable) {
       res.status(409).json({

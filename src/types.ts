@@ -205,7 +205,17 @@ export interface ImportRun {
     problem?: string;
 }
 
+export interface HealthHistory {
+    lastSuccessfulCheck?: string;
+    lastEpisodeCreated?: string;
+    automaticOutcome?: "blocked" | "empty" | "created" | "held" | "partial" | "failed";
+    consecutiveFailures?: number;
+    providers?: import("./provider-calls.js").Observations;
+    backup?: { lastSuccess?: string; failed: boolean };
+}
+
 export interface AppState {
+    health?: HealthHistory;
     processedBookmarks: Record<string, ProcessedBookmark>;
     deletedBookmarks?: DeletedBookmark[];
     importHistory?: ImportRun[];

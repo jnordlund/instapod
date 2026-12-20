@@ -68,7 +68,9 @@ describe("admin UI", () => {
         expect(html).toContain('id="tab-imports"');
         expect(html).toContain('/admin/assets/imports.js');
         expect(html).toContain('/admin/assets/imports.css');
-        for (const path of [cssPath, scriptPath, "/admin/assets/imports.js", "/admin/assets/imports.css"]) {
+        expect(html).toContain('id="healthPanel"');
+        expect(html).toContain('/admin/assets/health.js');
+        for (const path of [cssPath, scriptPath, "/admin/assets/imports.js", "/admin/assets/imports.css", "/admin/assets/health.js"]) {
             expect((await fetch(base + path)).status).toBe(401);
         }
         const template = await fetch(base + "/admin/assets/index.html", { headers: { Cookie: cookie } });
@@ -88,7 +90,8 @@ describe("admin UI", () => {
         });
         const history = await get("/admin/assets/imports.js", /javascript/);
         await get("/admin/assets/imports.css", /^text\/css/);
-        expect(() => new Script(bootstrap + "\n" + js + "\n" + history)).not.toThrow();
+        const health = await get("/admin/assets/health.js", /javascript/);
+        expect(() => new Script(bootstrap + "\n" + js + "\n" + history + "\n" + health)).not.toThrow();
         expect(js).toContain("saveEpisodeTitle");
         expect(js).not.toContain('value="${escapeHtml(ep.title)}"');
     });

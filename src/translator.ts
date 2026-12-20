@@ -1,3 +1,4 @@
+import type { ProviderCalls } from "./provider-calls.js";
 import { franc } from "franc-min";
 import type { TranslationConfig } from "./types.js";
 import { splitText } from "./tts-text.js";
@@ -48,7 +49,8 @@ export function detectLanguage(text: string): string {
  */
 export async function translateText(
     text: string,
-    config: TranslationConfig
+    config: TranslationConfig,
+    calls?: ProviderCalls,
 ): Promise<string> {
     if (config.skip_if_same) {
         const detected = detectLanguage(text);
@@ -63,8 +65,8 @@ export async function translateText(
     const translated: string[] = [];
 
     for (const chunk of chunks) {
-        const result = await translateSegment(chunk, config, false);
-        translated.push(result);
+        const segment = translateSegment(chunk, config, false);
+        translated.push(await (calls ? calls.track("openai", segment) : segment));
     }
 
     return translated.join("\n\n");
@@ -75,7 +77,8 @@ export async function translateText(
  */
 export async function translateTitle(
     title: string,
-    config: TranslationConfig
+    config: TranslationConfig,
+    calls?: ProviderCalls,
 ): Promise<string> {
     if (config.skip_if_same) {
         const detected = detectLanguage(title);
@@ -85,7 +88,8 @@ export async function translateTitle(
             return title;
         }
     }
-    return translateSegment(title, config, true);
+    const segment = translateSegment(title, config, true);
+    return calls ? calls.track("openai", segment) : segment;
 }
 
 export async function testTranslationConfig(

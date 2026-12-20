@@ -72,7 +72,7 @@ The Setup tab asks for the minimum required configuration:
 1. **Instapaper** — username, password, consumer key, and consumer secret
 2. **Translation** — OpenAI-compatible API base, API key, model, and target language
 3. **Feed** — public base URL and podcast metadata
-4. **First run** — manually trigger the first import
+4. **First run** — create the first local episode. A successful check with no new articles leaves this step open.
 
 Scheduled imports and **Run Now** stay disabled until the core configuration is runnable. Optional settings like TTS tuning, schedule, access control, translation prompts, and Spotify upload remain available in **Configuration**.
 
@@ -118,6 +118,44 @@ Startup imports, scheduled imports and **Run Now** all respect these delays. The
 After fixing the problem, open **Imports → Waiting and paused articles** and select **Retry now** for one article, or use **Retry failed articles** on a recent run. Both actions override the delay or pause and can incur charges. A failed manual attempt counts as another failure. Saving the local episode clears the failure record, even if Spotify needs attention. Failure records survive restarts and remain available after the original run leaves the history.
 
 Instapod fetches article text again on retry. It reuses completed translations when the article and translation settings still match. If only the title translated successfully, Instapod can reuse that title. Private cache files in `data_dir/translation-cache/` can contain translated text. Keep the directory and backups private. Instapod removes the entry after saving the episode, ignores entries after seven days and cleans up expired files on the next import. If private storage is unavailable, the import can continue and a retry may require another translation.
+
+## Monitoring Instapod
+
+Open **Admin → Imports → System health** or click the status badge at the top of admin. The panel shows the most recent automatic check, when an episode was last saved, and the next scheduled run. Expand **Services, storage and jobs** for details. The panel shows local times. API timestamps use UTC, with `null` for unknown times.
+
+| Endpoint | How to use it |
+|---|---|
+| `GET /healthz` | Use this public probe for container restarts. A responsive process returns HTTP 200 and `{"status":"ok"}`, even during a provider outage. |
+| `GET /health` | Use this public JSON summary for alerts. It continues to return HTTP 200 while the server responds. It includes version, uptime, episode count, last run, automatic import activity, scheduler state and storage status. |
+| `GET /api/health` | Sign in to admin from an allowed IP address to see the same summary and a private `diagnostics` object. Health requests use cached measurements and never call providers, start imports or scan files. |
+
+**Upgrading a monitor** — Clients that used to expect a constant `status: "ok"` at `/health` should use `/healthz` for liveness. For example, in Uptime Kuma, use an HTTP monitor for `/healthz` and a separate JSON query monitor for `/health`. Read the top-level `status` and expect the string `ok`. An HTTP status check alone will miss operational problems.
+
+The most severe active condition determines the summary.
+
+| Status | Meaning |
+|---|---|
+| `ok` | No active warnings. A successful check that finds no new articles is healthy, regardless of the age of the latest episode. An unused integration has no observed result yet. |
+| `degraded` | Check Imports for missed runs, outstanding article or Spotify failures, waiting or paused articles, service errors, a failed backup, low space, MP3 discrepancies or an incomplete scan. |
+| `unhealthy` | Setup or storage is blocking work, the library needs recovery, the last automatic run was interrupted or could not prepare the import, or every attempted article failed and failures remain. |
+
+### Reading the timestamps and counters
+
+- `imports.lastSuccessfulCheck` advances when a startup or scheduled import has read every configured Instapaper list. Article processing may still fail. Run Now, retries and re-imports leave this timestamp unchanged.
+- `imports.lastEpisodeCreated` records a successful local save, including re-import. Changing a voice or editing a title leaves it unchanged. Older libraries use the latest available publication date until a new episode is saved. Instapod never infers an automatic check from a legacy `lastRun`.
+- `lastRun` is the latest fully completed run of any kind, including empty checks and successful retries. When every candidate is waiting or paused, the run is partial and leaves this time unchanged. `episodeCount` counts current library entries.
+- `imports.consecutiveFailures` counts failed or partial automatic runs since the last completed automatic run. Checks that only encounter waiting or paused articles leave the streak unchanged. Manual interventions can resolve an active warning without changing the historical streak. Waiting includes articles eligible for their next retry. Paused articles require an explicit retry. The history survives restarts and the 25-run display limit.
+- A run is missed if cron reports a missed tick, another job occupies the queue at the scheduled time, or the expected start is over 60 seconds late. The next accepted tick clears the warning. Stopping the scheduler clears its live timing state and returns `enabled: false` and `nextRun: null`. A disabled schedule alone raises no alert.
+
+### Interpreting diagnostics
+
+Provider observations come from imports, narration changes and Spotify upload or status retries. Translation means the configured OpenAI-compatible translation service. TTS covers the selected narration provider. Cached or skipped translations do not count as calls. A new success clears the service error. A failed operation retains the previous success time. Check Configuration and the affected articles or episodes before retrying.
+
+At startup, every minute and after imports or episode deletions, Instapod checks storage in the background. The admin panel polls cached results every 10 seconds. CPU is the server process's average usage over the sampling interval (100% equals one core). Memory is its resident size. Jobs count queued and running work in the server queue.
+
+The storage check reads at most 4,096 directory entries and stops starting file checks after five seconds. It counts missing references, zero-byte files and unreferenced MP3s without modifying them. Library size counts referenced audio once per filename. A truncated check reports partial totals and an unknown missing count. Below 256 MiB free, check available space. If storage is unavailable or unwritable, check the volume mount and permissions.
+
+An unreadable index or a missing index with surviving MP3s triggers a recovery warning and pauses imports. Preserve the files and restore a verified matching index before resuming. Backup status is unknown until a backup producer records an outcome in `state.json` under `health.backup` (`lastSuccess` in UTC and `failed` as a boolean). No automatic backup or restore job is included. Check the destination and permissions after a backup failure.
 
 ## Upgrading an existing installation
 
@@ -321,7 +359,9 @@ The matching environment variables are `SPOTIFY_UPLOAD_EPISODE_LIMIT` and `SPOTI
 | `POST` | `/api/deleted/:id/reimport` | Re-import a deleted local episode without uploading to Spotify |
 | `GET` | `/api/episodes` | Read the library, including Spotify and narration jobs |
 | `POST` | `/api/episodes/:id/regenerate` | Queue replacement audio using a JSON body such as `{"voice":"sv-SE-MattiasNeural"}` |
-| `GET` | `/health` | Health check with episode count |
+| `GET` | `/healthz` | Public process liveness |
+| `GET` | `/health` | Public [operational summary](#monitoring-instapod) |
+| `GET` | `/api/health` | Authenticated summary and detailed diagnostics |
 | `GET` | `/api/onboarding/status` | Current setup readiness, blockers, and step status |
 | `POST` | `/api/onboarding/test/instapaper` | Test Instapaper credentials from the setup form |
 | `POST` | `/api/onboarding/test/translation` | Test translation API settings from the setup form |

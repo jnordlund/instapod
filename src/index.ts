@@ -3,7 +3,8 @@ import { StateManager } from "./state.js";
 import { createServer } from "./server.js";
 import { ImportRunner, startScheduler } from "./scheduler.js";
 import { installConsoleLogCapture } from "./logs.js";
-import { getOnboardingStatus } from "./onboarding.js";
+import { isRunnableConfig } from "./onboarding.js";
+import { HealthMonitor } from "./health.js";
 import type { AppConfig } from "./types.js";
 
 installConsoleLogCapture();
@@ -17,28 +18,24 @@ async function main() {
 
     // 2. Initialize state (for the server to read — pipeline writes its own)
     const state = new StateManager(config.data_dir);
-    state.recoverInterruptedUploads();
     const imports = new ImportRunner(undefined, state);
+    const health = new HealthMonitor(config, state, imports);
     console.log(`[state] Data dir: ${config.data_dir}`);
 
     let schedulerTask: ReturnType<typeof startScheduler> | null = null;
     let schedulerCron: string | null = null;
 
+    let activeConfig = config;
     const syncScheduler = (nextConfig: AppConfig) => {
-        const episodes = state.getProcessedBookmarks();
-        const onboarding = getOnboardingStatus(nextConfig, {
-            episodeCount: episodes.length,
-            lastRun: state.getLastRun(),
-        });
-
-        if (!onboarding.runnable) {
+        activeConfig = nextConfig;
+        if (health.storageBlocked || !isRunnableConfig(nextConfig)) {
             if (schedulerTask) {
                 schedulerTask.destroy();
                 schedulerTask = null;
                 schedulerCron = null;
-                console.log("[scheduler] Stopped until setup is complete");
+                console.log("[scheduler] Stopped until setup and storage are ready");
             }
-            console.log(`[setup] Pipeline disabled: ${onboarding.blockingIssues.join("; ")}`);
+            console.log("[setup] Pipeline disabled. Check configuration and library health in admin.");
             return false;
         }
 
@@ -54,7 +51,11 @@ async function main() {
     };
 
     // 3. Start HTTP server
-    const app = createServer(config, state, imports, syncScheduler);
+    const app = createServer(config, state, imports, syncScheduler, health);
+    await health.refresh();
+    if (!health.storageBlocked) state.recoverInterruptedUploads();
+    health.onStorageChange = () => syncScheduler(activeConfig);
+    setInterval(() => { void health.refresh(); }, 60_000).unref();
 
     app.listen(config.server.port, () => {
         console.log(`[server] Listening on port ${config.server.port}`);

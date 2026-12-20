@@ -17,7 +17,7 @@
   <header>
     <h1>Instapod</h1>
     <div style="display:flex;gap:10px;align-items:center;">
-      <span class="badge ok" id="statusBadge">● Online</span>
+      <button type="button" class="badge" id="statusBadge" onclick="switchTab('imports')" title="View system health in Imports">Checking…</button>
       <button class="btn btn-ghost btn-sm" onclick="doLogout()">Logout</button>
     </div>
   </header>
@@ -38,7 +38,7 @@
       <div class="form-help" id="spotifyCapacityNote"></div>
     </div>
     <div class="stat">
-      <div class="label">Last successful import</div>
+      <div class="label">Last successful run</div>
       <div class="value" id="lastRun">—</div>
     </div>
     <div class="stat">
@@ -62,6 +62,19 @@
   </div>
 
   <div class="tab-content" id="tab-imports">
+    <section class="card" id="healthPanel" aria-labelledby="healthHeading">
+      <div class="history-heading">
+        <h2 id="healthHeading">System health</h2>
+        <span class="form-help" id="healthUpdated" role="status">Checking…</span>
+      </div>
+      <dl id="healthTimes" class="health-grid"></dl>
+      <p class="history-stats" id="healthOutcome"></p>
+      <ul id="healthWarnings"></ul>
+      <details>
+        <summary>Services, storage and jobs</summary>
+        <dl id="healthDetails" class="health-grid"></dl>
+      </details>
+    </section>
     <div id="importNotice" class="form-help" role="status"></div>
     <details class="card" id="failurePanel" open hidden>
       <summary>Waiting and paused articles <span id="failureCount"></span></summary>
@@ -692,5 +705,6 @@
 <script>const ADMIN_DEFAULTS = {{adminDefaults}};</script>
 <script src="/admin/assets/admin.js"></script>
 <script src="/admin/assets/imports.js"></script>
+<script src="/admin/assets/health.js"></script>
 </body>
 </html>

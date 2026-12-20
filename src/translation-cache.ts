@@ -1,3 +1,4 @@
+import type { ProviderCalls } from "./provider-calls.js";
 import { createHash, randomBytes } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -78,7 +79,7 @@ async function writeEntry({ path, key }: CacheFile, entry: Entry): Promise<void>
 }
 
 export async function translateForImport(
-    dataDir: string, bookmarkId: string, input: ImportText, config: TranslationConfig
+    dataDir: string, bookmarkId: string, input: ImportText, config: TranslationConfig, calls?: ProviderCalls,
 ): Promise<{ title: string; body: string }> {
     if (!config.api_key) return { title: input.title, body: input.body };
     const key = cacheKey(bookmarkId, input, config);
@@ -87,12 +88,12 @@ export async function translateForImport(
     const cached = file && await readEntry(file);
     const entry: Entry = cached ?? { title: null };
     if (!cached && !input.preserveTitle) {
-        const title = await translateTitle(input.title, config);
+        const title = await translateTitle(input.title, config, calls);
         entry.title = title === input.title ? null : title;
         if (file) await writeEntry(file, entry);
     }
     if (entry.body === undefined) {
-        const body = await translateText(input.body, config);
+        const body = await translateText(input.body, config, calls);
         entry.body = body === input.body ? null : body;
         if (file) await writeEntry(file, entry);
     }

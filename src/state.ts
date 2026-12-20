@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { withStateLock } from "./state-lock.js";
+import { providerNames, type Observations } from "./provider-calls.js";
 import type { AppState, ArticleFailure, DeletedBookmark, ImportIssue, ImportRun, ProcessedBookmark, SpotifyUploadState } from "./types.js";
 
 const HISTORY_LIMIT = 25;
@@ -61,8 +62,34 @@ function isImportRun(run: unknown): boolean {
         && Array.isArray(run.issues) && run.issues.every(isImportIssue);
 }
 
+function isObservation(value: unknown): boolean {
+    return isRecord(value) && typeof value.failed === "boolean"
+        && (value.lastSuccess === undefined || typeof value.lastSuccess === "string");
+}
+
+function isHealthHistory(value: unknown): boolean {
+    return isRecord(value)
+        && (value.lastSuccessfulCheck === undefined || typeof value.lastSuccessfulCheck === "string")
+        && (value.lastEpisodeCreated === undefined || typeof value.lastEpisodeCreated === "string")
+        && (value.consecutiveFailures === undefined || (typeof value.consecutiveFailures === "number"
+            && Number.isSafeInteger(value.consecutiveFailures) && value.consecutiveFailures >= 0))
+        && (value.automaticOutcome === undefined || (typeof value.automaticOutcome === "string"
+            && ["blocked", "empty", "created", "held", "partial", "failed"].includes(value.automaticOutcome)))
+        && (value.backup === undefined || isObservation(value.backup))
+        && (value.providers === undefined || (isRecord(value.providers) && Object.values(value.providers).every(isObservation)));
+}
+
+function mergeObservations(state: AppState, calls: Observations): void {
+    const providers = (state.health ??= {}).providers ??= {};
+    for (const name of providerNames) {
+        const call = calls[name];
+        if (call) providers[name] = { ...providers[name], ...call };
+    }
+}
+
 function isAppState(value: unknown): value is AppState {
     return isRecord(value) && isRecord(value.processedBookmarks)
+        && (value.health === undefined || isHealthHistory(value.health))
         && (value.lastRun === null || typeof value.lastRun === "string")
         && (value.importHistory === undefined ||
             (Array.isArray(value.importHistory) && value.importHistory.every(isImportRun)))
@@ -86,12 +113,17 @@ export class StateManager {
     }
 
     private load(): AppState {
+        return this.readLibrary() ?? { processedBookmarks: Object.create(null), lastRun: null };
+    }
+
+    /** Diagnostics must distinguish a missing index from a valid, empty one. */
+    readLibrary(): AppState | undefined {
         let data: Buffer;
         try {
             data = readFileSync(this.filePath);
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-            return { processedBookmarks: Object.create(null), lastRun: null };
+            return undefined;
         }
 
         let state: unknown;
@@ -154,6 +186,7 @@ export class StateManager {
             if (deleted?.deletedAt !== restoreDeletedAt) throw new Error("Deletion changed during import");
             if (deleted) state.deletedBookmarks = state.deletedBookmarks!.filter(ep => ep !== deleted);
             state.processedBookmarks[bookmark.bookmarkId] = bookmark;
+            (state.health ??= {}).lastEpisodeCreated = bookmark.pubDate;
             delete state.articleFailures?.[bookmark.bookmarkId];
         });
     }
@@ -176,18 +209,39 @@ export class StateManager {
     }
 
     getImportStatus() {
-        const { processedBookmarks, lastRun, importHistory } = this.load();
+        const { processedBookmarks, lastRun, importHistory, health, deletedBookmarks } = this.load();
+        const episodeCount = Object.keys(processedBookmarks).length;
         return {
-            episodeCount: Object.keys(processedBookmarks).length,
+            episodeCount,
             lastRun,
             lastImportId: importHistory?.[0]?.id,
+            createdEpisode: Boolean(health?.lastEpisodeCreated || deletedBookmarks?.length || episodeCount),
         };
     }
 
-    recordImport(run: ImportRun): void {
+    recordAutomaticCheck(): void {
+        this.mutate(state => {
+            (state.health ??= {}).lastSuccessfulCheck = new Date().toISOString();
+        });
+    }
+
+    recordProviderCalls(calls: Observations): void {
+        this.mutate(state => mergeObservations(state, calls));
+    }
+
+    recordImport(run: ImportRun, calls: Observations = {}): void {
         this.mutate(state => {
             state.importHistory = [run, ...(state.importHistory ?? [])].slice(0, HISTORY_LIMIT);
-            if (run.status === "completed") state.lastRun = run.finishedAt;
+            mergeObservations(state, calls);
+            const held = !run.found && !!(run.waiting || run.paused) && !run.problem;
+            if (run.status === "completed" && !held) state.lastRun = run.finishedAt;
+            if (run.kind === "startup" || run.kind === "scheduled") {
+                const history = state.health!;
+                history.automaticOutcome = run.problem ? "blocked" : held ? "held" : run.status === "completed"
+                    ? (run.imported ? "created" : "empty") : run.status;
+                if (!held) history.consecutiveFailures = run.status === "completed"
+                    ? 0 : (history.consecutiveFailures ?? 0) + 1;
+            }
         });
     }
 
@@ -221,6 +275,10 @@ export class StateManager {
             const episode = state.processedBookmarks[bookmarkId];
             if (!episode) throw new Error("Episode not found");
             episode.spotify = spotify;
+            if (!spotify.uploading && !spotify.removedAt) {
+                mergeObservations(state, { spotify: spotify.error
+                    ? { failed: true } : { failed: false, lastSuccess: new Date().toISOString() } });
+            }
         });
     }
 

@@ -106,7 +106,7 @@ describe("episode narration", () => {
         await pipeline;
         await drain();
         expect(translateTitle).not.toHaveBeenCalled();
-        expect(translateText).toHaveBeenCalledExactlyOnceWith("Fresh text", config.translation);
+        expect(translateText).toHaveBeenCalledExactlyOnceWith("Fresh text", config.translation, expect.anything());
         expect(synthesize).toHaveBeenCalledExactlyOnceWith("En artikel från Publisher. Min egen titel.\n\nÖversatt text",
             expect.any(String), { ...config.tts, openai: { ...config.tts.openai, voice } });
         expect(config.tts.openai!.voice).toBe("alloy");
