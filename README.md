@@ -158,13 +158,48 @@ The most severe active condition determines the summary.
 
 ### Interpreting diagnostics
 
-Provider observations come from imports, narration changes and Spotify upload or status retries. Translation means the configured OpenAI-compatible translation service. TTS covers the selected narration provider. Cached or skipped translations do not count as calls. A new success clears the service error. A failed operation retains the previous success time. Check Configuration and the affected articles or episodes before retrying.
+Provider observations come from imports, successful service checks, narration changes and Spotify upload or status retries. Translation means the configured OpenAI-compatible translation service. TTS covers the selected narration provider. Cached or skipped translations do not count as calls. A new success clears the service error. A failed operation retains the previous success time. Check Configuration and the affected articles or episodes before retrying.
 
 At startup, every minute and after imports or episode deletions, Instapod checks storage in the background. The admin panel polls cached results every 10 seconds. CPU is the server process's average usage over the sampling interval (100% equals one core). Memory is its resident size. Jobs count queued and running work in the server queue.
 
 The storage check reads at most 4,096 directory entries and stops starting file checks after five seconds. It counts missing references, zero-byte files and unreferenced MP3s without modifying them. Library size counts referenced audio once per filename. A truncated check reports partial totals and an unknown missing count. Below 256 MiB free, check available space. If storage is unavailable or unwritable, check the volume mount and permissions.
 
-An unreadable index or a missing index with surviving MP3s triggers a recovery warning and pauses imports. Preserve the files and restore a verified matching index before resuming. Backup status is unknown until a backup producer records an outcome in `state.json` under `health.backup` (`lastSuccess` in UTC and `failed` as a boolean). No automatic backup or restore job is included. Check the destination and permissions after a backup failure.
+An unreadable index or a missing index with surviving MP3s triggers a recovery warning and pauses imports. Preserve the files and restore a verified matching index before resuming. Backup status is unknown until a backup producer records an outcome in `state.json` under `health.backup` (`lastSuccess` in UTC and `failed` as a boolean). The offline backup command verifies the copy and leaves the live index unchanged. Automatic backups are not included. Check the destination and permissions after a backup failure.
+
+## Library recovery
+
+If an existing library loses `state.json` or the index becomes unreadable, admin shows **Library recovery**. Imports, episode changes and Spotify writes pause. Individually readable episodes remain available. During recovery, `/health` reports `unhealthy`, `/api/health` shows `diagnostics.recoveryMode` and `/healthz` remains available. An empty first installation without previous audio, a backup manifest or an initialization marker starts normally. On a replacement host, mount your backups **before the first start** so that imports stay paused even with an empty data directory.
+
+### Create a verified backup while stopped
+
+Finish active jobs and stop the service before running the offline writer. On a local build use the same configuration path and data directory as the server.
+
+```sh
+npm run build
+CONFIG_PATH=./config.yaml DATA_DIR=./data node dist/create-backup.js
+```
+
+With Docker Compose and an existing image built from this version, use the mounted data and config.
+
+```sh
+docker compose stop instapod
+docker compose run --rm --no-deps instapod node dist/create-backup.js
+docker compose start instapod
+```
+
+A successful command prints a backup ID. A version 1 backup is a private directory containing `manifest.json`, `state.json`, referenced MP3s under `audio/`, and, when present, the persisted `config.yaml` and files under the managed `config/` directory. The manifest records a version, creation time, relative paths, byte lengths and SHA-256 checksums. The writer checks the copy before publishing it. This is a manual snapshot with no automatic rotation. Check available storage and keep a second copy on another disk.
+
+The default location is `data_dir/backups/<id>/`. To use a separate volume, mount it outside the audio directory and set `INSTAPOD_BACKUP_DIR` to its path in both the writer and server environments. Use only trusted backups. Checksums detect damaged files but cannot establish who created a backup. Keep credentials and backups private. Environment variables and an external `XDG_CONFIG_HOME` must be backed up separately.
+
+### Preview, restore and resume
+
+1. Open **Library recovery** in authenticated admin. If necessary, mount the complete backup directory and refresh. The panel appears when backups exist or recovery is needed. Select the ID and choose **Preview restore**. Review the episode count, missing and unreferenced local audio, held IDs and free space. Staging needs room for another copy of the library.
+2. Confirm **Restore library** while no jobs are active. Instapod verifies the snapshot again, stages it locally and moves the previous index and audio into `.restore-<id>/previous/` under the data directory. This includes unreferenced files. Keep the data directory on one filesystem with a single running server. A separately mounted backup directory is supported.
+3. The restore changes the library and audio only. Current login, configuration and credentials remain active. To recover settings on a replacement host, stop the server, inspect and copy the backed-up configuration and managed Spotify files to their original locations, supply the environment overrides and restart. Reauthenticate Spotify if needed. Leave the recovery journal in place.
+4. Check playback, titles and the Spotify show. An older snapshot may lack more recent uploads. Known additional IDs from the previous index or identifiable audio filenames are held in **Imports → Deleted episodes** for explicit local-only re-import after resuming. If the old index is lost, some filenames have no recoverable ID. Reconcile newer work in Instapaper before resuming to avoid duplicate narration or uploads.
+5. Choose **Verify and resume** to recheck the restored files and enable scheduled work, or **Roll back** to reinstate the previous library. No restart is required for a library-only restore. A restart during a file swap attempts rollback. A restart after the swap preserves the review hold. If rollback cannot finish, writes stay blocked. Preserve the journal and both copies, check disk permissions and retry startup.
+
+If no verified backup exists, stop the server and recover the matching index and audio from a trusted external copy. Never create an empty replacement index for an existing library. Test recovery in a separate empty data directory before relying on a backup. The offline drills are in [recovery.test.ts](tests/recovery.test.ts).
 
 ## Upgrading an existing installation
 
@@ -366,6 +401,11 @@ The matching environment variables are `SPOTIFY_UPLOAD_EPISODE_LIMIT` and `SPOTI
 | `POST` | `/api/trigger` | Manually trigger a pipeline run when setup is complete |
 | `GET` | `/api/imports` | Read recent runs, provider pauses, waiting articles and deleted episodes |
 | `POST` | `/api/providers/:service/check` | Test the paused service with saved settings |
+| `GET` | `/api/recovery` | List trusted local backup candidates and recovery status |
+| `POST` | `/api/recovery/preview` | Check a backup ID and return a preview receipt |
+| `POST` | `/api/recovery/restore` | Stage and apply a confirmed backup ID and receipt |
+| `POST` | `/api/recovery/resume` | Verify a confirmed restore and resume work |
+| `POST` | `/api/recovery/rollback` | Confirm rollback to the previous library |
 | `POST` | `/api/imports/:id/retry` | Retry outstanding failures from a saved run up to the article limit |
 | `POST` | `/api/imports/articles/:id/retry` | Retry a single failed bookmark immediately, including a paused one |
 | `POST` | `/api/deleted/:id/reimport` | Re-import a deleted local episode without uploading to Spotify |

@@ -75,6 +75,7 @@ describe("episode narration", () => {
         const [saved] = state.getProcessedBookmarks();
         expect(isAudioFilename(saved.filename)).toBe(true);
         expect(saved.filename).not.toBe(episode.filename);
+        expect(saved.filename).toMatch(/^123-narration-/);
         expect(synthesize).toHaveBeenCalledExactlyOnceWith(
             "An article from Publisher. My edited title.\n\nFresh text", join(audio, saved.filename), { ...before.tts, voice });
         expect(saved).toEqual({ ...episode, legacyFilename: episode.filename, filename: saved.filename, duration: 42, voice });

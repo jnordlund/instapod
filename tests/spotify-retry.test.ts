@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
-import { Duplex } from "node:stream";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,10 +42,12 @@ async function request(app: ReturnType<typeof express>, url: string, method = "G
     req.headers = { host: "localhost", cookie };
     Object.assign(req, { body });
     const chunks: Buffer[] = [];
-    const socket = new Duplex({
-        read() {},
-        write(chunk, _encoding, done) { chunks.push(Buffer.from(chunk)); done(); },
-    });
+    const socket = new Socket();
+    socket._write = (chunk, _encoding, done) => { chunks.push(Buffer.from(chunk)); done(); };
+    socket._writev = (entries, done) => {
+        for (const entry of entries) chunks.push(Buffer.from(entry.chunk));
+        done();
+    };
     const res = new ServerResponse(req);
     res.assignSocket(socket);
     await new Promise<void>((resolve, reject) => {
@@ -81,6 +82,19 @@ function deferred() {
 }
 
 describe("Spotify retries", () => {
+    it("prevents a queued retry from uploading after the library index disappears", async () => {
+        const { retries, dir } = setup();
+        const gate = deferred();
+        void enqueueWork(() => gate.promise);
+        retries.request("123", true);
+        unlinkSync(join(dir, "state.json"));
+        gate.resolve();
+        await enqueueWork(async () => {});
+        expect(uploadEpisodeToSpotify).not.toHaveBeenCalled();
+        expect(deleteSpotifyEpisode).not.toHaveBeenCalled();
+        expect(retries.getJob("123")).toBeUndefined();
+    });
+
     it("requires explicit duplicate-risk confirmation before retrying an upload with no remote ID", () => {
         const { retries } = setup();
         expect(() => retries.request("123", false)).toThrow("could create a duplicate");

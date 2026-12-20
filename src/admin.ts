@@ -26,6 +26,7 @@ import { testTranslationConfig } from "./translator.js";
 import { synthesize } from "./tts.js";
 import { getTtsConfigIssues, resolveTtsConfig } from "./tts-config.js";
 import { listTtsModels } from "./tts-catalog.js";
+import { registerRecovery } from "./recovery-admin.js";
 import { registerProviderChecks } from "./provider-admin.js";
 import { registerAdminUi } from "./admin-ui.js";
 import {
@@ -102,17 +103,13 @@ export function createAdminRouter(
     res.set("Cache-Control", "private, no-store").json({ ...summary, diagnostics });
   });
 
-  // Keep diagnostics and setup available without writing a replacement for a lost index.
+  // The health monitor stops or resumes the scheduler on storage transitions.
+  registerRecovery(router, state, () => health.libraryChanged());
   router.use(["/api/trigger", "/api/imports", "/api/deleted", "/api/episodes", "/api/spotify/capacity", "/api/providers"], (req, res, next) => {
-    if (!health.recoveryMode) {
-      if (health.storageBlocked && req.method === "POST") {
-        return res.status(409).json({ error: "Check storage in Imports before continuing." });
-      }
-      return next();
+    if (health.storageBlocked && req.method === "POST") {
+      return res.status(409).json({ error: "Check storage in Imports before continuing." });
     }
-    if (req.method === "GET" && req.baseUrl === "/api/episodes" && req.path === "/") return res.json([]);
-    if (req.method === "GET" && req.baseUrl === "/api/imports") return res.json({ runs: [], deleted: [], failures: [] });
-    res.status(409).json({ error: "Check library recovery in Imports before continuing." });
+    next();
   });
 
   registerProviderChecks(router, state, getConfig, () => health.libraryChanged());
@@ -167,15 +164,16 @@ export function createAdminRouter(
 
   // ── API: Onboarding status and checks ──
   router.get("/api/onboarding/status", (_req, res) => {
-    const status = getOnboardingStatus(getConfig(), health.recoveryMode
+    const recovery = health.recoveryMode || !!state.recoveryReason();
+    const status = getOnboardingStatus(getConfig(), recovery
       ? health.snapshot().summary : state.getImportStatus());
-    if (health.storageBlocked) {
+    if (recovery || health.storageBlocked) {
       status.runnable = false;
-      status.blockingIssues.push(health.recoveryMode
+      status.blockingIssues.push(recovery
         ? "Library recovery required. Open Imports for details."
         : "Storage unavailable. Open Imports for details.");
     }
-    res.json(status);
+    res.json({ ...status, recovery });
   });
 
   router.post("/api/onboarding/test/instapaper", async (req, res) => {
@@ -316,7 +314,7 @@ export function createAdminRouter(
 
   // ── API: List episodes ──
   router.get("/api/episodes", (_req, res) => {
-    const episodes = state.getProcessedBookmarks();
+    const episodes = state.readableEpisodes();
     res.set("Cache-Control", "no-store");
     res.json(episodes.map(episode => ({
       ...episode,
@@ -329,7 +327,7 @@ export function createAdminRouter(
 
   router.get("/api/episodes/:id/audio", (req, res, next) => {
     res.set("Cache-Control", "private, no-store");
-    const episode = state.getProcessedBookmarks().find(ep => ep.bookmarkId === req.params.id);
+    const episode = state.readableEpisodes().find(ep => ep.bookmarkId === req.params.id);
     if (!episode) {
       res.status(404).json({ error: "Episode not found" });
       return;
@@ -420,7 +418,9 @@ export function createAdminRouter(
   router.get("/api/status", (_req, res) => {
     res.set("Cache-Control", "no-store");
     res.json({
-      ...(health.recoveryMode ? health.snapshot().summary : state.getImportStatus()),
+      ...(health.recoveryMode || state.recoveryReason()
+        ? { episodeCount: state.readableEpisodes().length, lastRun: null, recovery: true }
+        : state.getImportStatus()),
       importStatus: imports.status,
     });
   });
@@ -541,6 +541,7 @@ export function createAdminRouter(
 
   // Only selection IDs cross the process boundary. The worker rechecks them against current state.
   router.get("/api/imports", (_req, res) => {
+    if (state.recoveryReason()) return res.json({ runs: [], deleted: [], failures: [], providers: [] });
     const snapshot = state.getImportSnapshot();
     const limit = getConfig().schedule.max_articles_per_run ?? DEFAULT_MAX_ARTICLES_PER_RUN;
     const runs = snapshot.runs.map(run => ({

@@ -98,6 +98,7 @@ export class PartialImportError extends Error {}
 export async function runPipeline(
     config: AppConfig, state: StateManager, request: ImportRequest = { kind: "manual" }
 ): Promise<ImportRun> {
+    state.beginImport();
     const checks = new ProviderChecks(state);
     return checks.run(() => importArticles(config, state, request, checks));
 }
@@ -188,6 +189,7 @@ async function processBookmark(
     const { bookmarkId: id, title, originalUrl, deleted } = article;
     let stage: ImportStage = "fetch";
     try {
+        state.assertOperational();
         const tts = config.tts.provider ?? "edge-tts";
         checkProvider(tts);
         const html = await providerRequest("instapaper", () => calls.track("instapaper", client.getBookmarkText(id)));
@@ -208,6 +210,7 @@ async function processBookmark(
         stage = "narrate";
         const filename = generateFilename(id, translatedTitle);
         const outputPath = join(audioDir, filename);
+        state.assertOperational();
         const duration = await providerRequest(tts, () => calls.track("tts", synthesize(textForTTS, outputPath, config.tts)));
         const episode: ProcessedBookmark = {
             bookmarkId: id, title: translatedTitle, source: parsed.source, originalUrl,

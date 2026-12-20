@@ -123,13 +123,17 @@ export class RegenerationManager {
 
     private async regenerate(queued: ProcessedBookmark, voice: string, calls: ProviderCalls): Promise<void> {
         const id = queued.bookmarkId;
+        this.state.assertOperational();
         const current = this.episode(id);
         const changed = new RegenerationError(409, "The episode changed. Request narration again.");
         if (current.filename !== queued.filename || current.pubDate !== queued.pubDate) throw changed;
         const config = this.getConfig();
         const tts = narrationConfig(config, voice);
         const text = await narrationText(current, config, calls);
-        const filename = `narration-${randomUUID()}.mp3`;
+        this.state.assertOperational();
+        // Keep the numeric Instapaper ID recoverable even if the index is lost.
+        const prefix = /^\d+$/.test(id) ? id + "-" : "";
+        const filename = `${prefix}narration-${randomUUID()}.mp3`;
         const output = join(this.audioDir, filename);
         try {
             const duration = await calls.track("tts", synthesize(text, output, tts)).catch(() => {

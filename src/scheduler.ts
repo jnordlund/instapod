@@ -22,7 +22,7 @@ function buildChildEnv(): Record<string, string | undefined> {
         // Node.js essentials
         "PATH", "HOME", "NODE_ENV", "TZ", "XDG_CONFIG_HOME",
         // App config
-        "CONFIG_PATH", "PIPELINE_MAX_CONCURRENCY",
+        "CONFIG_PATH", "PIPELINE_MAX_CONCURRENCY", "INSTAPOD_BACKUP_DIR",
         ...Object.keys(ENV_OVERRIDES),
         "SAVE_TO_SPOTIFY_AUTH_TOKEN", "SAVE_TO_SPOTIFY_BACKEND_URL",
         "SAVE_TO_SPOTIFY_TIMEOUT", "SAVE_TO_SPOTIFY_CLIENT_ID",
@@ -174,10 +174,16 @@ export class ImportRunner {
     }
 
     start(request: ImportRequest = { kind: "manual" }): Promise<void> | null {
+        if (this.state?.recoveryReason()) return null;
         if (this.status === "queued" || this.status === "running") return null;
 
         this.currentStatus = "queued";
         return enqueueWork(async () => {
+            if (this.state?.recoveryReason()) {
+                this.currentStatus = "idle";
+                this.onFinished?.();
+                return;
+            }
             this.currentStatus = "running";
             console.log("[import] Pipeline started");
             const startedAt = new Date().toISOString();
@@ -192,14 +198,16 @@ export class ImportRunner {
                 console.error("[import] Pipeline failed:", err);
             } finally {
                 try {
-                    this.state?.recoverInterruptedUploads();
-                    // A child can exit before the worker gets a chance to write its report.
-                    if (this.state && this.currentStatus === "failed" && this.state.getImportStatus().lastImportId === previous) {
-                        this.state.recordImport({
-                            id: randomUUID(), kind: request.kind, startedAt, finishedAt: new Date().toISOString(),
-                            status: "failed", found: 0, imported: 0, failed: 0, issues: [],
-                            problem: "Import interrupted. Check Logs and local storage.",
-                        });
+                    if (this.state && !this.state.recoveryReason()) {
+                        this.state.recoverInterruptedUploads();
+                        // A child can exit before the worker gets a chance to write its report.
+                        if (this.currentStatus === "failed" && this.state.getImportStatus().lastImportId === previous) {
+                            this.state.recordImport({
+                                id: randomUUID(), kind: request.kind, startedAt, finishedAt: new Date().toISOString(),
+                                status: "failed", found: 0, imported: 0, failed: 0, issues: [],
+                                problem: "Import interrupted. Check Logs and local storage.",
+                            });
+                        }
                     }
                 } catch (error) {
                     this.currentStatus = "failed";

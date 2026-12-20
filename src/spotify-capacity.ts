@@ -86,6 +86,11 @@ export async function uploadWithSpotifyCapacity(
     input: Parameters<typeof uploadEpisodeToSpotify>[1],
     approval?: SpotifyApproval,
 ): Promise<SpotifyUploadState> {
+    state.assertOperational();
+    const upload = (target: AppConfig) => {
+        state.assertOperational();
+        return uploadEpisodeToSpotify(target, input);
+    };
     const spotify = config.spotify_upload;
     if (!spotify?.enabled) throw new Error("Spotify uploads are disabled.");
     let capacity: SpotifyCapacity;
@@ -95,19 +100,20 @@ export async function uploadWithSpotifyCapacity(
         // Keep ordinary uploads working with older CLIs. Never infer a full show from a CLI error.
         if (approval) throw err;
         console.warn("[spotify] Capacity unavailable, uploading without deletion:", err);
-        return uploadEpisodeToSpotify(config, input);
+        return upload(config);
     }
     const { showId, oldest, issue } = capacity;
     if (approval && approval.showId !== showId) throw new Error("The Spotify show changed. Review the upload again.");
-    if (!showId) return uploadEpisodeToSpotify(config, input);
+    if (!showId) return upload(config);
     const target = { ...config, spotify_upload: { ...spotify, show_id: showId } };
     if (issue) throw new Error(issue);
-    if (!oldest) return uploadEpisodeToSpotify(target, input);
+    if (!oldest) return upload(target);
 
     const canDelete = approval ? approval.episodeId === oldest.id : spotify.auto_delete_oldest === true;
     if (!canDelete) return { awaitingApproval: true, showId };
 
     checkSpotifyUploadFiles(config, input.filePath);
+    state.assertOperational();
     await deleteSpotifyEpisode(config, oldest.id);
     const previous = state.getProcessedBookmarks().find(ep => ep.bookmarkId === oldest.bookmarkId);
     if (previous?.spotify) {
@@ -121,7 +127,7 @@ export async function uploadWithSpotifyCapacity(
         if (wait) await delay(wait);
         const remaining = await listSpotifyEpisodes(config, showId);
         if (!remaining.some(ep => ep.id === oldest.id) && remaining.length < capacity.limit) {
-            return uploadEpisodeToSpotify(target, input);
+            return upload(target);
         }
     }
     throw new Error("Spotify accepted the deletion but no slot is available yet. Retry the upload later.");

@@ -56,6 +56,7 @@ export class SpotifyRetryManager {
             job.status = "running";
             try {
                 // Configuration and disk state may have changed while waiting for the pipeline.
+                if (this.state.recoveryReason()) return;
                 const config = this.getConfig();
                 const current = this.state.getProcessedBookmarks().find(ep => ep.bookmarkId === id);
                 if (!current) throw new Error("Episode not found");

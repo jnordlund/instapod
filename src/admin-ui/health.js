@@ -47,7 +47,7 @@ function renderHealth(data) {
     }
     warnings.push(row);
   }
-  if (d.recoveryMode) warn('Library index missing or unreadable. Preserve the audio and restore a verified index before importing.', 'logs', 'Review logs');
+  if (d.recoveryMode) warn('Imports are paused. Open Library recovery above to review your library and backups.', 'logs', 'Review logs');
   if (d.configurationProblems.length) warn('Check settings for ' + d.configurationProblems.join(', ') + '.', 'config', 'Open configuration');
   if (d.missed) warn('A scheduled run was missed. Check for a long-running job or review the schedule.', 'config', 'Check schedule');
   if (d.lastAutomaticOutcome === 'blocked' && !d.recoveryMode) warn('Automatic import could not start or finish. Check access and storage.', 'logs', 'Review logs');

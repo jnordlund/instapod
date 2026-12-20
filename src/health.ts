@@ -55,7 +55,7 @@ function configurationProblems(config: AppConfig) {
 
 export class HealthMonitor {
     private library = summarizeLibrary();
-    private unreadable = false;
+    private recoveryRequired = false;
     private disk: StorageReport | null = null;
     private refreshedAt: string | null = null;
     private checking?: Promise<void>;
@@ -85,16 +85,17 @@ export class HealthMonitor {
 
     private readState() {
         try {
-            this.library = summarizeLibrary(this.state.readLibrary());
-            this.unreadable = false;
+            const loaded = this.state.readLibrary();
+            this.library = summarizeLibrary(loaded);
+            this.recoveryRequired = !!this.state.recoveryReason(loaded);
         } catch {
             // Retain the last good counts. Never return state errors or paths to the client.
-            this.unreadable = true;
+            this.recoveryRequired = true;
         }
     }
 
     get recoveryMode() {
-        return this.unreadable || (this.library.missingIndex && !!this.disk?.unreferenced);
+        return this.recoveryRequired || (this.library.missingIndex && !!this.disk?.unreferenced);
     }
 
     get storageBlocked() {
@@ -106,9 +107,9 @@ export class HealthMonitor {
     }
 
     // A worker can finish while a previous scan still refers to the old library.
-    libraryChanged() {
-        if (this.checking) void this.checking.then(() => this.refresh());
-        else void this.refresh();
+    async libraryChanged() {
+        if (this.checking) await this.checking;
+        await this.refresh();
     }
 
     private async collect() {

@@ -66,7 +66,11 @@ export function createServer(
 
     async function sendFeed(res: express.Response): Promise<void> {
         try {
-            const episodes = state.getProcessedBookmarks();
+            const episodes = state.readableEpisodes();
+            if (!episodes.length && state.recoveryReason()) {
+                res.status(503).end();
+                return;
+            }
             const feedXml = await generateFeed(currentConfig, episodes);
 
             res.set("Content-Type", "application/rss+xml; charset=utf-8");

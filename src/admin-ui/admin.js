@@ -125,7 +125,7 @@ function stepMark(status) {
 function renderOnboardingStatus(status) {
   onboardingStatus = status;
 
-  const setupComplete = Boolean(status.runnable && status.firstRunComplete);
+  const setupComplete = Boolean(status.recovery || (status.runnable && status.firstRunComplete));
   const setupTabBtn = document.getElementById('tabBtnSetup');
   if (setupTabBtn) setupTabBtn.hidden = setupComplete;
 
@@ -198,7 +198,8 @@ function updateRunControls() {
     const btn = document.getElementById(id);
     if (btn.textContent.trim() !== label) btn.textContent = label;
     btn.disabled = !canRun;
-    btn.title = onboardingStatus && !onboardingStatus.runnable ? 'Complete setup before running the pipeline' : '';
+    btn.title = onboardingStatus?.recovery ? 'Review Library recovery before importing'
+      : onboardingStatus && !onboardingStatus.runnable ? 'Complete setup before running the pipeline' : '';
   }
 }
 
@@ -225,6 +226,10 @@ async function loadStatus() {
     const finished = lastImportId !== data.lastImportId ||
       (importStatus !== data.importStatus && ['completed', 'partial', 'failed'].includes(data.importStatus));
     lastImportId = data.lastImportId;
+    if (Boolean(data.recovery) !== Boolean(onboardingStatus?.recovery) && onboardingStatus) {
+      loadOnboardingStatus();
+      if (typeof loadRecovery === 'function') loadRecovery();
+    }
     importStatus = data.importStatus;
     updateRunControls();
     if (finished) {

@@ -1,3 +1,4 @@
+import { rollbackInterruptedRestore } from "./recovery.js";
 import { loadServerConfig } from "./config.js";
 import { StateManager } from "./state.js";
 import { createServer } from "./server.js";
@@ -18,6 +19,7 @@ async function main() {
 
     // 2. Initialize state (for the server to read — pipeline writes its own)
     const state = new StateManager(config.data_dir);
+    rollbackInterruptedRestore(state);
     const imports = new ImportRunner(undefined, state);
     const health = new HealthMonitor(config, state, imports);
     console.log(`[state] Data dir: ${config.data_dir}`);

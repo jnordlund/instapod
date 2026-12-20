@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { services, validPause, type ProviderPause, type Service } from "./provider.js";
 import { withStateLock } from "./state-lock.js";
@@ -91,7 +91,7 @@ function mergeObservations(state: AppState, calls: Observations): void {
     }
 }
 
-function isAppState(value: unknown): value is AppState {
+export function isAppState(value: unknown): value is AppState {
     return isRecord(value) && isRecord(value.processedBookmarks)
         && (value.health === undefined || isHealthHistory(value.health))
         && (value.lastRun === null || typeof value.lastRun === "string")
@@ -110,16 +110,79 @@ function isAppState(value: unknown): value is AppState {
             && typeof episode.pubDate === "string");
 }
 
+/** Salvage individual records for playback and duplicate prevention only.
+ * Never accept a damaged index for writes or as the source of a backup. */
+export function readableRecords(data: Buffer): Pick<AppState, "processedBookmarks" | "deletedBookmarks"> {
+    const processedBookmarks: AppState["processedBookmarks"] = Object.create(null);
+    const deletedBookmarks: DeletedBookmark[] = [];
+    let raw;
+    try { raw = JSON.parse(data.toString("utf8")); }
+    catch { return { processedBookmarks, deletedBookmarks }; }
+    if (isRecord(raw?.processedBookmarks)) {
+        for (const [id, ep] of Object.entries(raw.processedBookmarks)) {
+            const entry = { processedBookmarks: { [id]: ep }, lastRun: null };
+            if (isAppState(entry)) processedBookmarks[id] = entry.processedBookmarks[id];
+        }
+    }
+    if (Array.isArray(raw?.deletedBookmarks)) {
+        for (const ep of raw.deletedBookmarks) {
+            if (isAppState({ processedBookmarks: {}, lastRun: null, deletedBookmarks: [ep] })) deletedBookmarks.push(ep);
+        }
+    }
+    return { processedBookmarks, deletedBookmarks };
+}
+
+function newestFirst(index: AppState["processedBookmarks"]): ProcessedBookmark[] {
+    return Object.values(index).sort((a, b) => Date.parse(b.pubDate) - Date.parse(a.pubDate));
+}
+
 export class StateManager {
     private readonly filePath: string;
 
-    constructor(dataDir: string) {
+    constructor(readonly dataDir: string) {
         mkdirSync(dataDir, { recursive: true });
         this.filePath = join(dataDir, "state.json");
     }
 
+    get journalPath() { return join(this.dataDir, ".recovery.json"); }
+
+    recoveryReason(library?: AppState): "missing" | "unreadable" | "restoring" | "review" | null {
+        try {
+            if (existsSync(this.journalPath)) {
+                return JSON.parse(readFileSync(this.journalPath, "utf8")).phase === "review" ? "review" : "restoring";
+            }
+            if (!library && !this.readLibrary()) {
+                const audio = join(this.dataDir, "audio");
+                // A replacement host may have only a mounted backup. Hold its
+                // first startup import until the administrator has restored it.
+                const backups = process.env.INSTAPOD_BACKUP_DIR || join(this.dataDir, "backups");
+                if (existsSync(join(this.dataDir, ".library-initialized")) ||
+                    (existsSync(audio) && readdirSync(audio).some(name => /\.mp3$/i.test(name))) ||
+                    (existsSync(backups) && readdirSync(backups, { withFileTypes: true }).some(entry =>
+                        entry.isDirectory() && existsSync(join(backups, entry.name, "manifest.json"))))) return "missing";
+            }
+            return null;
+        } catch { return "unreadable"; }
+    }
+
+    assertOperational(): void {
+        if (this.recoveryReason()) throw new Error("Library recovery required. Open admin before importing.");
+    }
+
+    beginImport(): void {
+        this.assertOperational();
+        // Publish an empty index before creating the first MP3. This distinguishes
+        // a genuinely empty library from loss of a previously populated index.
+        if (!existsSync(this.filePath)) this.mutate(() => true);
+        const marker = join(this.dataDir, ".library-initialized");
+        if (!existsSync(marker)) writeFileSync(marker, "", { mode: 0o600 });
+    }
+
     private load(): AppState {
-        return this.readLibrary() ?? { processedBookmarks: Object.create(null), lastRun: null };
+        const library = this.readLibrary();
+        if (library) return library;
+        if (existsSync(join(this.dataDir, ".library-initialized"))) throw new Error("Missing state.json");
+        return { processedBookmarks: Object.create(null), lastRun: null };
     }
 
     /** Diagnostics must distinguish a missing index from a valid, empty one. */
@@ -148,6 +211,7 @@ export class StateManager {
     /** Always read under the writer lock. A null result means no change. */
     private mutate<T>(change: (state: AppState) => T): T {
         return withStateLock(this.filePath, tempFile => {
+            if (existsSync(this.journalPath)) throw new Error("Library recovery required");
             const state = this.load();
             const result = change(state);
             if (result !== null) {
@@ -277,8 +341,21 @@ export class StateManager {
         });
     }
 
+    /** Read-only access to individually valid entries if another section is damaged. */
+    private readableIndex(): AppState["processedBookmarks"] {
+        try { return this.load().processedBookmarks; }
+        catch {
+            try { return readableRecords(readFileSync(this.filePath)).processedBookmarks; }
+            catch { return Object.create(null); }
+        }
+    }
+
+    readableEpisodes(): ProcessedBookmark[] {
+        return newestFirst(this.readableIndex());
+    }
+
     resolveAudio(id?: string, filename?: string): string | undefined {
-        const index = this.load().processedBookmarks;
+        const index = this.readableIndex();
         if (id !== undefined) return index[id]?.filename;
         if (!filename) return;
         const episodes = Object.values(index);
@@ -287,9 +364,7 @@ export class StateManager {
     }
 
     getProcessedBookmarks(): ProcessedBookmark[] {
-        return Object.values(this.load().processedBookmarks).sort(
-            (a, b) => new Date(b.pubDate).getTime() - new Date(a.pubDate).getTime()
-        );
+        return newestFirst(this.load().processedBookmarks);
     }
 
     getLastRun(): string | null {
