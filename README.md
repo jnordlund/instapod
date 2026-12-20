@@ -221,7 +221,7 @@ If feed access protection is enabled in **Configuration → Server & Feed**, the
 https://<your-domain>/<token>/feed
 ```
 
-Audio enclosures will use the same tokenized prefix.
+Audio enclosures use the same tokenized prefix. Each new enclosure points to `/audio/episodes/<bookmarkId>.mp3` under that prefix. Changing the narration voice preserves the episode GUID, publication date and enclosure URL. Filename links that still worked at upgrade continue to resolve to the current MP3 after voice changes. Deleting the episode stops both links. An app that already downloaded an older recording may need to remove its local copy and download the episode again. Links already broken before upgrading cannot be reconstructed from a missing filename.
 
 New episodes appear automatically as Instapod processes tagged articles. Each RSS enclosure lists its MP3 size in bytes. Episodes with missing or empty audio stay in the library and are omitted from RSS until the file is restored. The server generates RSS on request. Older `feed.xml` files are no longer updated and may contain private feed URLs.
 
@@ -349,7 +349,9 @@ The matching environment variables are `SPOTIFY_UPLOAD_EPISODE_LIMIT` and `SPOTI
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/feed` | RSS podcast feed (XML) |
-| `GET` | `/audio/:filename` | Stream an episode MP3 |
+| `GET` | `/audio/episodes/:id.mp3` | Stream current audio for an episode |
+| `GET` | `/audio/:filename` | Resolve a legacy filename for a registered episode |
+| `GET` | `/:token/audio/episodes/:id.mp3` | Stream current audio with feed access protection |
 | `GET` | `/:token/feed` | RSS podcast feed when feed access protection is enabled |
 | `GET` | `/:token/audio/:filename` | Stream MP3 when feed access protection is enabled |
 | `POST` | `/api/trigger` | Manually trigger a pipeline run when setup is complete |

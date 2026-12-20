@@ -18,20 +18,17 @@ export function getFeedPath(config: AppConfig): string {
     return `/${config.feed_access.token}/feed`;
 }
 
-export function getAudioPath(config: AppConfig, filename: string): string {
-    const encodedFilename = encodeURIComponent(filename);
-    if (!isTokenAccessEnabled(config)) {
-        return `/audio/${encodedFilename}`;
-    }
-    return `/${config.feed_access.token}/audio/${encodedFilename}`;
+export function getAudioPath(config: AppConfig, bookmarkId: string): string {
+    const prefix = isTokenAccessEnabled(config) ? `/${config.feed_access.token}` : "";
+    return `${prefix}/audio/episodes/${encodeURIComponent(bookmarkId)}.mp3`;
 }
 
 export function getFeedUrl(config: AppConfig): string {
     return `${trimBaseUrl(config)}${getFeedPath(config)}`;
 }
 
-export function getAudioUrl(config: AppConfig, filename: string): string {
-    return `${trimBaseUrl(config)}${getAudioPath(config, filename)}`;
+export function getAudioUrl(config: AppConfig, bookmarkId: string): string {
+    return `${trimBaseUrl(config)}${getAudioPath(config, bookmarkId)}`;
 }
 
 export function isFeedAccessToken(value: string): boolean {

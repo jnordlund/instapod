@@ -99,26 +99,20 @@ export function createServer(
         sendFeed(res);
     });
 
-    /**
-     * GET /audio/:filename — serve mp3 files when token protection is disabled
-     */
-    app.get("/audio/:filename", (req, res, next) => {
-        if (isFeedAccessEnabled(currentConfig)) {
+    // Resolve legacy links through the library too. Orphan files must not be served.
+    app.get(["/audio/episodes/:id.mp3", "/:token/audio/episodes/:id.mp3",
+        "/audio/:filename", "/:token/audio/:filename"], (req, res, next) => {
+        const { token, id, filename } = req.params;
+        if (token === undefined ? isFeedAccessEnabled(currentConfig) : !isFeedAccessAllowed(currentConfig, token)) {
             res.status(404).end();
             return;
         }
-        sendAudio(res, next, audioDir, req.params.filename);
-    });
-
-    /**
-     * GET /:token/audio/:filename — serve mp3 files when token protection is enabled
-     */
-    app.get("/:token/audio/:filename", (req, res, next) => {
-        if (!isFeedAccessAllowed(currentConfig, req.params.token)) {
+        const current = state.resolveAudio(id, filename);
+        if (!current) {
             res.status(404).end();
             return;
         }
-        sendAudio(res, next, audioDir, req.params.filename);
+        sendAudio(res, next, audioDir, current);
     });
 
     return app;

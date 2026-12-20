@@ -148,6 +148,7 @@ export interface ProcessedBookmark {
     originalUrl?: string;
     voice?: string;
     filename: string;
+    legacyFilename?: string; // Last enclosure published before stable episode URLs.
     duration: number; // seconds
     pubDate: string;  // ISO 8601
     spotify?: SpotifyUploadState;

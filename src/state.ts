@@ -100,6 +100,7 @@ function isAppState(value: unknown): value is AppState {
                 isBookmark(ep) && typeof ep.deletedAt === "string")))
         && Object.entries(value.processedBookmarks).every(([id, episode]) =>
             isBookmark(episode) && episode.bookmarkId === id
+            && (episode.legacyFilename === undefined || typeof episode.legacyFilename === "string")
             && typeof episode.filename === "string" && Number.isFinite(episode.duration)
             && typeof episode.pubDate === "string");
 }
@@ -195,6 +196,7 @@ export class StateManager {
         return this.mutate(state => {
             const episode = state.processedBookmarks[id];
             if (!episode || episode.filename !== previousFilename) return null;
+            episode.legacyFilename ??= previousFilename;
             Object.assign(episode, audio);
             return true;
         }) === true;
@@ -257,6 +259,15 @@ export class StateManager {
             }
             return changed ? true : null;
         });
+    }
+
+    resolveAudio(id?: string, filename?: string): string | undefined {
+        const index = this.load().processedBookmarks;
+        if (id !== undefined) return index[id]?.filename;
+        if (!filename) return;
+        const episodes = Object.values(index);
+        return (episodes.find(ep => ep.filename === filename)
+            ?? episodes.find(ep => ep.legacyFilename === filename))?.filename;
     }
 
     getProcessedBookmarks(): ProcessedBookmark[] {

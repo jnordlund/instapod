@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -76,7 +77,7 @@ describe("episode narration", () => {
         expect(saved.filename).not.toBe(episode.filename);
         expect(synthesize).toHaveBeenCalledExactlyOnceWith(
             "An article from Publisher. My edited title.\n\nFresh text", join(audio, saved.filename), { ...before.tts, voice });
-        expect(saved).toEqual({ ...episode, filename: saved.filename, duration: 42, voice });
+        expect(saved).toEqual({ ...episode, legacyFilename: episode.filename, filename: saved.filename, duration: 42, voice });
         expect(readdirSync(audio)).toEqual([saved.filename]);
         expect(readFileSync(join(audio, saved.filename), "utf8")).toBe("new audio");
         expect(config).toEqual(before);
@@ -216,4 +217,65 @@ describe("episode narration", () => {
         expect(manager.getJob("123")?.status).toBe("completed");
         expect(readFileSync(join(audio, "old.mp3"), "utf8")).toBe("original audio");
     });
+});
+
+it.each([false, true])("keeps old and current RSS links usable across voice changes and restarts (protected %s)", async enabled => {
+    const { config, state, manager, episode, audio } = setup();
+    const { createServer } = await import("../src/server.js");
+    const { ImportRunner } = await import("../src/scheduler.js");
+    const token = "private_test_token_123";
+    config.feed_access = { enabled, token };
+    const prefix = enabled ? "/" + token : "";
+    async function start() {
+        const app = createServer(config, new StateManager(config.data_dir), new ImportRunner());
+        const server = app.listen(0, "127.0.0.1");
+        await once(server, "listening");
+        config.server.base_url = "http://127.0.0.1:" + (server.address() as import("node:net").AddressInfo).port;
+        return server;
+    }
+    const get = (path: string, init?: RequestInit) => fetch(config.server.base_url + path, init);
+    const feed = async () => (await get(prefix + "/feed")).text();
+    let server = await start();
+    try {
+        const initial = await feed();
+        const link = new URL(initial.match(/enclosure url="([^"]+)"/)![1]).pathname;
+        const legacy = prefix + "/audio/old.mp3";
+        const tag = (await get(link, { method: "HEAD" })).headers.get("etag")!;
+        expect(link).toBe(prefix + "/audio/episodes/123.mp3");
+        expect(await (await get(legacy)).text()).toBe("original audio");
+        vi.mocked(synthesize).mockRejectedValueOnce(Error("offline"));
+        manager.request("123", "voice");
+        await drain();
+        expect(await (await get(link)).text()).toBe("original audio");
+        for (const voice of ["new", "another"]) {
+            manager.request("123", voice);
+            await drain();
+        }
+        await new Promise<void>(resolve => server.close(() => resolve()));
+        server = await start();
+        const updated = await feed();
+        expect(updated).toContain(link + '" length="9"');
+        expect(updated).toContain('<guid isPermaLink="false">123</guid>');
+        expect(updated).toContain(new Date(episode.pubDate).toUTCString());
+        for (const path of [legacy, link]) {
+            const head = await get(path, { method: "HEAD" });
+            expect(head.headers.get("content-length")).toBe("9");
+            expect(head.headers.get("content-type")).toContain("audio/mpeg");
+            const current = head.headers.get("etag")!;
+            expect(current).not.toBe(tag);
+            const range = await get(path, { headers: { Range: "bytes=0-2", "If-Range": current } });
+            expect(range.status).toBe(206);
+            expect(await range.text()).toBe("new");
+            expect((await get(path, { headers: { Range: "bytes=0-2", "If-Range": tag } })).status).toBe(200);
+            expect((await get(path, {headers: {"If-None-Match":current},cache:"force-cache"})).status).toBe(304);
+            if (enabled) expect((await get(path.slice(prefix.length))).status).toBe(404);
+            expect((await get("/wrong-token-123456" + path.slice(prefix.length))).status).toBe(404);
+        }
+        state.removeProcessed("123");
+        writeFileSync(join(audio, "old.mp3"), "orphan");
+        expect((await get(legacy)).status).toBe(404);
+        expect((await get(link)).status).toBe(404);
+    } finally {
+        await new Promise<void>(resolve => server.close(() => resolve()));
+    }
 });

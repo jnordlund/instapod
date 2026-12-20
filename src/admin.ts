@@ -401,7 +401,7 @@ export function createAdminRouter(
     regeneration.forget(bookmarkId);
 
     const audioPath = join(audioDir, episode.filename);
-    if (existsSync(audioPath)) {
+    if (existsSync(audioPath) && !state.getProcessedBookmarks().some(ep => ep.filename === episode.filename)) {
       try {
         unlinkSync(audioPath);
       } catch (err) {

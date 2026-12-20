@@ -88,8 +88,8 @@ describe("generateFeed", () => {
 
         expect(xml).toContain("<title>First Article</title>");
         expect(xml).toContain("<title>Second Article</title>");
-        expect(xml).toContain('url="https://pod.example.com/audio/1001-first-article.mp3" length="1234" type="audio/mpeg"');
-        expect(xml).toContain('url="https://pod.example.com/audio/1002-second-article.mp3" length="5678" type="audio/mpeg"');
+        expect(xml).toContain('url="https://pod.example.com/audio/episodes/1001.mp3" length="1234" type="audio/mpeg"');
+        expect(xml).toContain('url="https://pod.example.com/audio/episodes/1002.mp3" length="5678" type="audio/mpeg"');
     });
 
     it("skips missing, empty and invalid files and notices replacements on the next request", async () => {
@@ -137,7 +137,7 @@ describe("generateFeed", () => {
             'href="https://pod.example.com/abc1234567890_xyz/feed"'
         );
         expect(xml).toContain(
-            'url="https://pod.example.com/abc1234567890_xyz/audio/1001-first-article.mp3" length="1234"'
+            'url="https://pod.example.com/abc1234567890_xyz/audio/episodes/1001.mp3" length="1234"'
         );
     });
 

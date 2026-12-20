@@ -43,7 +43,7 @@ export async function generateFeed(
     const enclosures = await getEnclosures(join(config.data_dir, "audio"), episodes);
     const items = enclosures
         .map(({ episode: ep, length }) => {
-            const audioUrl = getAudioUrl(config, ep.filename);
+            const audioUrl = getAudioUrl(config, ep.bookmarkId);
             const durationFormatted = formatDuration(ep.duration);
             const description = articleSource(ep.source, config.feed.language, "description") || ep.title;
 
