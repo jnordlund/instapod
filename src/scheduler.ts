@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import cron, { type ScheduledTask } from "node-cron";
 import { spawn } from "node:child_process";
 import { dirname } from "node:path";
@@ -125,7 +126,9 @@ export function startScheduler(
     console.log(`[scheduler] Starting with cron: ${cronExpression}`);
 
     const task = cron.schedule(cronExpression, async () => {
-        if (isWorkPending()) {
+        const busy = isWorkPending();
+        imports.scheduleTick(task, busy);
+        if (busy) {
             console.log("[scheduler] Previous run still in progress, skipping");
             return;
         }
@@ -133,6 +136,10 @@ export function startScheduler(
         await imports.start({ kind: "scheduled" });
     });
 
+    imports.scheduleTick(task, false);
+    task.on("execution:missed", () => imports.scheduleTick(task, true));
+    task.on("task:stopped", () => imports.scheduleTick(null, false));
+    task.on("task:started", () => imports.scheduleTick(task, false));
     return task;
 }
 
@@ -140,6 +147,22 @@ type ImportStatus = "idle" | "queued" | "running" | "completed" | "partial" | "f
 
 export class ImportRunner {
     private currentStatus: ImportStatus = "idle";
+    private nextRun: Date | null = null;
+    private missed = false;
+    onFinished?: () => void;
+
+    scheduleTick(task: Pick<ScheduledTask, "getNextRun"> | null, missed: boolean) {
+        this.nextRun = task?.getNextRun() ?? null;
+        this.missed = missed;
+    }
+
+    get schedule() {
+        return {
+            enabled: this.nextRun !== null,
+            nextRun: this.nextRun?.toISOString() ?? null,
+            missed: this.missed || (this.nextRun !== null && Date.now() > this.nextRun.getTime() + 60_000),
+        };
+    }
 
     constructor(
         private readonly run: (request: ImportRequest) => Promise<void | "partial"> = spawnPipeline,
@@ -157,7 +180,10 @@ export class ImportRunner {
         return enqueueWork(async () => {
             this.currentStatus = "running";
             console.log("[import] Pipeline started");
+            const startedAt = new Date().toISOString();
+            let previous: string | undefined;
             try {
+                previous = this.state?.getImportStatus().lastImportId;
                 const outcome = await this.run(request);
                 this.currentStatus = outcome === "partial" ? "partial" : "completed";
                 console.log(`[import] Pipeline ${this.currentStatus}`);
@@ -167,10 +193,19 @@ export class ImportRunner {
             } finally {
                 try {
                     this.state?.recoverInterruptedUploads();
+                    // A child can exit before the worker gets a chance to write its report.
+                    if (this.state && this.currentStatus === "failed" && this.state.getImportStatus().lastImportId === previous) {
+                        this.state.recordImport({
+                            id: randomUUID(), kind: request.kind, startedAt, finishedAt: new Date().toISOString(),
+                            status: "failed", found: 0, imported: 0, failed: 0, issues: [],
+                            problem: "Import interrupted. Check Logs and local storage.",
+                        });
+                    }
                 } catch (error) {
                     this.currentStatus = "failed";
-                    console.error("[import] Cannot recover interrupted Spotify uploads:", error);
+                    console.error("[import] Cannot finalize import state:", error);
                 }
+                this.onFinished?.();
             }
         });
     }

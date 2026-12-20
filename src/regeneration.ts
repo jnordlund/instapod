@@ -1,3 +1,4 @@
+import { ProviderCalls } from "./provider-calls.js";
 import { randomUUID } from "node:crypto";
 import { lstatSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -32,10 +33,10 @@ function narrationConfig(config: AppConfig, voice: string) {
     return tts;
 }
 
-async function narrationText(episode: ProcessedBookmark, config: AppConfig): Promise<string> {
+async function narrationText(episode: ProcessedBookmark, config: AppConfig, calls: ProviderCalls): Promise<string> {
     const { bookmarkId, title, source } = episode;
     const client = new InstapaperClient(config.instapaper);
-    const html = await client.getBookmarkText(bookmarkId).catch(() => {
+    const html = await calls.track("instapaper", client.getBookmarkText(bookmarkId)).catch(() => {
         throw new RegenerationError(502, "Could not retrieve the article from Instapaper. Check the bookmark and credentials.");
     });
     const translating = Boolean(config.translation.api_key);
@@ -47,7 +48,7 @@ async function narrationText(episode: ProcessedBookmark, config: AppConfig): Pro
         throw new RegenerationError(502, "Could not extract readable text from the Instapaper article.");
     }
     if (translating) {
-        body = await translateText(body, config.translation).catch(() => {
+        body = await translateText(body, config.translation, calls).catch(() => {
             throw new RegenerationError(502, "Could not translate the article. Check the translation settings.");
         });
         if (!body.trim()) throw new RegenerationError(502, "The translation returned no text to narrate.");
@@ -87,14 +88,21 @@ export class RegenerationManager {
         this.jobs.set(id, job);
         void enqueueWork(async () => {
             job.status = "running";
+            const calls = new ProviderCalls();
             try {
-                await this.regenerate(episode, name);
+                await this.regenerate(episode, name, calls);
                 job.status = "completed";
                 addLog("info", `Regenerated narration for ${id}`, "regeneration");
             } catch (error) {
                 job.status = "failed";
                 job.error = error instanceof RegenerationError ? error.message : "Could not save the new narration.";
                 addLog("error", `Narration failed for ${id}: ${job.error}`, "regeneration");
+            } finally {
+                try {
+                    if (Object.keys(calls.results).length) this.state.recordProviderCalls(calls.results);
+                } catch {
+                    addLog("warn", "Could not save provider diagnostics.", "regeneration");
+                }
             }
         });
         return job;
@@ -113,18 +121,18 @@ export class RegenerationManager {
         return episode;
     }
 
-    private async regenerate(queued: ProcessedBookmark, voice: string): Promise<void> {
+    private async regenerate(queued: ProcessedBookmark, voice: string, calls: ProviderCalls): Promise<void> {
         const id = queued.bookmarkId;
         const current = this.episode(id);
         const changed = new RegenerationError(409, "The episode changed. Request narration again.");
         if (current.filename !== queued.filename || current.pubDate !== queued.pubDate) throw changed;
         const config = this.getConfig();
         const tts = narrationConfig(config, voice);
-        const text = await narrationText(current, config);
+        const text = await narrationText(current, config, calls);
         const filename = `narration-${randomUUID()}.mp3`;
         const output = join(this.audioDir, filename);
         try {
-            const duration = await synthesize(text, output, tts).catch(() => {
+            const duration = await calls.track("tts", synthesize(text, output, tts)).catch(() => {
                 throw new RegenerationError(502, "Could not generate audio. Check the narration voice and TTS settings.");
             });
             const file = lstatSync(output, { throwIfNoEntry: false });

@@ -10,6 +10,7 @@ import { clearImportTranslation, pruneImportTranslations, translateForImport } f
 import { synthesize, generateFilename } from "./tts.js";
 import { isArticleFailure, isRetryable, StateManager } from "./state.js";
 import { uploadSavedEpisode } from "./spotify-capacity.js";
+import { ProviderCalls } from "./provider-calls.js";
 import { enqueueWork } from "./work-queue.js";
 
 const MAX_CONCURRENCY = Math.max(
@@ -32,7 +33,7 @@ function articleUrl(raw: string): string | undefined {
 }
 
 async function selectArticles(
-    client: InstapaperClient, config: AppConfig, state: StateManager, request: ImportRequest, report: ImportRun
+    client: InstapaperClient, config: AppConfig, state: StateManager, request: ImportRequest, report: ImportRun, calls: ProviderCalls
 ): Promise<Candidate[]> {
     const snapshot = state.getImportSnapshot();
     if (request.kind === "reimport") {
@@ -85,11 +86,12 @@ async function selectArticles(
     console.log("[worker] Fetching bookmarks from Instapaper...");
     const tags = config.filters.tags;
     for (const tag of tags.length ? tags : [undefined]) {
-        const bookmarks = await client.getBookmarks(tag !== undefined ? { tag } : undefined);
+        const bookmarks = await calls.track("instapaper", client.getBookmarks(tag !== undefined ? { tag } : undefined));
         for (const bookmark of bookmarks) {
             consider({ bookmarkId: String(bookmark.bookmark_id), title: bookmark.title, originalUrl: articleUrl(bookmark.url) });
         }
     }
+    if (request.kind === "scheduled" || request.kind === "startup") state.recordAutomaticCheck();
     return queue;
 }
 
@@ -99,6 +101,7 @@ export class PartialImportError extends Error {}
 export async function runPipeline(
     config: AppConfig, state: StateManager, request: ImportRequest = { kind: "manual" }
 ): Promise<ImportRun> {
+    const calls = new ProviderCalls();
     const run: ImportRun = {
         id: randomUUID(), kind: request.kind, startedAt: new Date().toISOString(), finishedAt: "",
         status: "failed", found: 0, imported: 0, failed: 0, issues: [],
@@ -106,7 +109,7 @@ export async function runPipeline(
     try {
         const client = new InstapaperClient(config.instapaper);
         await pruneImportTranslations(config.data_dir);
-        const queue = await selectArticles(client, config, state, request, run);
+        const queue = await selectArticles(client, config, state, request, run, calls);
         run.found = queue.length;
         if (!queue.length) {
             console.log("[worker] No eligible bookmarks to process");
@@ -115,7 +118,7 @@ export async function runPipeline(
             mkdirSync(audioDir, { recursive: true });
             const consume = async () => {
                 for (let item = queue.shift(); item; item = queue.shift()) {
-                    const issue = await processBookmark(item, client, config, state, audioDir);
+                    const issue = await processBookmark(item, client, config, state, audioDir, calls);
                     if (issue) run.issues.push(issue);
                     if (issue && isArticleFailure(issue)) {
                         run.failed++;
@@ -136,7 +139,8 @@ export async function runPipeline(
             }
         }
         const hasErrors = run.failed > 0 || run.issues.some(issue => issue.stage === "spotify");
-        run.status = hasErrors ? (run.imported ? "partial" : "failed") : "completed";
+        const held = !run.found && (run.waiting || run.paused);
+        run.status = hasErrors ? (run.imported ? "partial" : "failed") : held ? "partial" : "completed";
     } catch (error) {
         run.problem = request.kind === "retry" || request.kind === "reimport"
             ? "Could not prepare this selection. Refresh Imports and try again."
@@ -144,7 +148,7 @@ export async function runPipeline(
         throw error;
     } finally {
         run.finishedAt = new Date().toISOString();
-        state.recordImport(run);
+        state.recordImport(run, calls.results);
     }
 
     if (run.failed) {
@@ -159,12 +163,13 @@ async function processBookmark(
     client: InstapaperClient,
     config: AppConfig,
     state: StateManager,
-    audioDir: string
+    audioDir: string,
+    calls: ProviderCalls,
 ): Promise<ImportIssue | undefined> {
     const { bookmarkId: id, title, originalUrl, deleted } = article;
     let stage: ImportStage = "fetch";
     try {
-        const html = await client.getBookmarkText(id);
+        const html = await calls.track("instapaper", client.getBookmarkText(id));
         stage = "parse";
         const parsed = parseArticle(id, title, originalUrl ?? deleted?.source ?? "", html, config.feed.language);
         stage = "translate";
@@ -173,7 +178,7 @@ async function processBookmark(
         if (config.translation.api_key) {
             const translated = await translateForImport(config.data_dir, id, {
                 title: parsed.title, body: parsed.body, preserveTitle: Boolean(deleted),
-            }, config.translation);
+            }, config.translation, calls);
             translatedTitle = translated.title;
             const intro = articleIntro(translatedTitle, parsed.source, config.translation.target_language);
             textForTTS = `${intro}\n\n${translated.body}`;
@@ -182,7 +187,7 @@ async function processBookmark(
         stage = "narrate";
         const filename = generateFilename(id, translatedTitle);
         const outputPath = join(audioDir, filename);
-        const duration = await synthesize(textForTTS, outputPath, config.tts);
+        const duration = await calls.track("tts", synthesize(textForTTS, outputPath, config.tts));
         const episode: ProcessedBookmark = {
             bookmarkId: id, title: translatedTitle, source: parsed.source, originalUrl,
             voice: config.tts.provider === "openai" ? config.tts.openai?.voice : config.tts.voice,

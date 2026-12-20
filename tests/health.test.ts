@@ -1,0 +1,360 @@
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { loadServerConfig } from "../src/config.js";
+import { HealthMonitor } from "../src/health.js";
+import { inspectStorage, type StorageReport } from "../src/health-storage.js";
+import { InstapaperClient } from "../src/instapaper.js";
+import { getOnboardingStatus } from "../src/onboarding.js";
+import { ImportRunner, startScheduler } from "../src/scheduler.js";
+import { createServer } from "../src/server.js";
+import { StateManager } from "../src/state.js";
+import { synthesize } from "../src/tts.js";
+import type { AppConfig, ImportRun } from "../src/types.js";
+import { runPipeline } from "../src/worker.js";
+import { enqueueWork } from "../src/work-queue.js";
+
+vi.mock("../src/tts.js", async original => ({
+    ...await original<typeof import("../src/tts.js")>(), synthesize: vi.fn(),
+}));
+
+const now = "2026-12-20T08:00:00.000Z";
+const later = "2026-12-20T08:30:00.000Z";
+const okDisk: StorageReport = {
+    freeBytes: 2 ** 32, libraryBytes: 0, missing: 0, empty: 0, unreferenced: 0, writable: true, truncated: false,
+};
+const scan = vi.fn<typeof inspectStorage>();
+const launch = vi.fn(async () => {});
+const episode = {
+    bookmarkId: "private-id", filename: "private-name.mp3", title: "Private article", source: "private-source",
+    duration: 10, pubDate: now,
+};
+const run: ImportRun = {
+    id: "private-job", kind: "scheduled", startedAt: now, finishedAt: now,
+    status: "completed", found: 0, imported: 0, failed: 0, issues: [],
+};
+let dir: string, config: AppConfig, state: StateManager, runner: ImportRunner, monitor: HealthMonitor;
+let server: Server | undefined;
+
+beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(now));
+    dir = mkdtempSync(join(tmpdir(), "instapod-health-"));
+    const path = join(dir, "config.yaml");
+    writeFileSync(path, 'admin:\n  password: test-password\n');
+    config = loadServerConfig(path);
+    config.data_dir = dir;
+    config.server.base_url = "https://private-feed.example.test";
+    config.feed_access = { enabled: true, token: "private-token-is-secret" };
+    Object.assign(config.instapaper, { consumer_key: "test", consumer_secret: "test", username: "test", password: "test" });
+    config.translation.api_key = "private-api-key";
+    config.filters.tags = [];
+    config.spotify_upload!.enabled = false;
+    state = new StateManager(dir);
+    runner = new ImportRunner(launch, state);
+    scan.mockReset().mockResolvedValue(okDisk);
+    monitor = new HealthMonitor(config, state, runner, scan);
+});
+
+afterEach(async () => {
+    if (server) {
+        server.closeAllConnections();
+        await new Promise<void>(resolve => server!.close(() => resolve()));
+        server = undefined;
+    }
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    rmSync(dir, { recursive: true, force: true });
+});
+
+async function start() {
+    server = createServer(config, state, runner, undefined, monitor).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw Error("Missing test address");
+    return (path: string, init?: RequestInit) => fetch("http://127.0.0.1:" + address.port + path, init);
+}
+
+it("keeps live probes independent, protects diagnostics and recovers after a real failed list operation", async () => {
+    const list = vi.spyOn(InstapaperClient.prototype, "getBookmarks")
+        .mockRejectedValueOnce(Error("private API error")).mockResolvedValue([]);
+    state.addProcessed(episode);
+    await expect(runPipeline(config, state, { kind: "startup" })).rejects.toThrow("private API error");
+    await monitor.refresh();
+    const request = await start();
+    expect((await request("/api/health")).status).toBe(401);
+    const login = await request("/api/admin/login", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: "test-password" }),
+    });
+    const headers = { cookie: login.headers.get("set-cookie")!.split(";")[0] };
+    config.admin!.allowed_cidrs = ["192.0.2.0/24"];
+    expect((await request("/api/health", { headers })).status).toBe(403);
+    config.admin!.allowed_cidrs = [];
+    const read = vi.spyOn(state, "readLibrary");
+    const probe = async () => {
+        const live = await request("/healthz");
+        expect(live.status).toBe(200);
+        expect(await live.json()).toEqual({ status: "ok" });
+        const response = await request("/health");
+        expect(response.status).toBe(200);
+        const summary = await response.json();
+        const admin = await request("/api/health", { headers });
+        expect(admin.status).toBe(200);
+        expect(admin.headers.get("cache-control")).toBe("private, no-store");
+        const { diagnostics, ...snapshot } = await admin.json();
+        expect(snapshot).toEqual({ ...summary, uptimeSeconds: expect.any(Number) });
+        expect(JSON.stringify({ summary, diagnostics })).not.toMatch(/private|test-password|test-secret|https?:|\.mp3/i);
+        expect(JSON.stringify(summary)).not.toMatch(/spotify|openai|instapaper|provider|problem|cpu|disk|job/i);
+        return { summary, diagnostics };
+    };
+    const first = await probe();
+    expect(first.summary).toEqual({
+        status: "unhealthy", episodeCount: 1, version: expect.any(String), uptimeSeconds: expect.any(Number), lastRun: null,
+        imports: { status: "unhealthy", lastSuccessfulCheck: null, lastEpisodeCreated: now, consecutiveFailures: 1, waiting: 0, paused: 0 },
+        scheduler: { enabled: false, nextRun: null }, storage: { status: "ok" },
+    });
+    expect(first.diagnostics.providers).toEqual([
+        { name: "instapaper", status: "error", lastSuccess: null },
+        { name: "openai", status: "unknown", lastSuccess: null },
+        { name: "tts", status: "unknown", lastSuccess: null },
+        { name: "spotify", status: "disabled", lastSuccess: null },
+    ]);
+    await probe();
+    expect(read).not.toHaveBeenCalled();
+    expect(scan).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(launch).not.toHaveBeenCalled();
+    expect(synthesize).not.toHaveBeenCalled();
+
+    vi.setSystemTime(new Date(later));
+    await runPipeline(config, state, { kind: "scheduled" });
+    await monitor.refresh();
+    const recovered = await probe();
+    expect(recovered.summary).toMatchObject({
+        status: "ok", lastRun: later, imports: { lastSuccessfulCheck: later, lastEpisodeCreated: now, consecutiveFailures: 0 },
+    });
+    expect(recovered.diagnostics.providers[0]).toMatchObject({ status: "ok", lastSuccess: later });
+    expect(recovered.diagnostics.lastAutomaticOutcome).toBe("empty");
+    scan.mockRejectedValueOnce(new Error("private-storage-path"));
+    await monitor.refresh();
+    expect((await probe()).summary).toMatchObject({ status: "unhealthy", storage: { status: "unhealthy" } });
+});
+
+it("never marks setup complete on an empty, waiting or paused automatic check", async () => {
+    const list = vi.spyOn(InstapaperClient.prototype, "getBookmarks").mockResolvedValue([]);
+    await runPipeline(config, state, { kind: "startup" });
+    await monitor.refresh();
+    expect(monitor.snapshot().summary).toMatchObject({ status: "ok", lastRun: now, imports: { lastEpisodeCreated: null } });
+    expect(getOnboardingStatus(config, state.getImportStatus()).firstRunComplete).toBe(false);
+
+    const issue = { bookmarkId: "1", title: "private", stage: "parse" as const };
+    list.mockResolvedValue([{ bookmark_id: 1, title: "private", url: "", type: "bookmark", description: "", hash: "" }]);
+    vi.setSystemTime(new Date(later));
+    for (let n = 1; n <= 3; n++) {
+        state.recordArticleFailure(issue);
+        const result = await runPipeline(config, state, { kind: "scheduled" });
+        expect(result).toMatchObject({ found: 0, status: "partial" });
+        await monitor.refresh();
+        expect(monitor.snapshot().summary).toMatchObject({
+            lastRun: now, status: "degraded",
+            imports: { lastSuccessfulCheck: later, waiting: n === 3 ? 0 : 1, paused: n === 3 ? 1 : 0, consecutiveFailures: 0 },
+        });
+        expect(monitor.snapshot().diagnostics.lastAutomaticOutcome).toBe("held");
+        expect(getOnboardingStatus(config, state.getImportStatus()).firstRunComplete).toBe(false);
+    }
+    expect(synthesize).not.toHaveBeenCalled();
+});
+
+it("keeps automatic and episode history beyond retention, through retry, deletion, manual import and re-import", async () => {
+    state.recordAutomaticCheck();
+    state.recordArticleFailure({ bookmarkId: "1", title: "private", stage: "narrate" });
+    for (let n = 0; n < 30; n++) state.recordImport({ ...run, status: "failed", found: 1, failed: 1 });
+    vi.setSystemTime(new Date(later));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ choices: [{ message: { content: "Ok" } }] })));
+    vi.spyOn(InstapaperClient.prototype, "getBookmarkText").mockResolvedValue("<p>Some text</p>");
+    const list = vi.spyOn(InstapaperClient.prototype, "getBookmarks").mockResolvedValue([]);
+    vi.mocked(synthesize).mockResolvedValue(10);
+    await runPipeline(config, state, { kind: "retry", bookmarkId: "1" });
+    state.removeProcessed("1");
+    expect(getOnboardingStatus(config, state.getImportStatus()).firstRunComplete).toBe(true);
+    await runPipeline(config, state, { kind: "reimport", bookmarkId: "1" });
+    expect(list).not.toHaveBeenCalled();
+    await runPipeline(config, state, { kind: "manual" });
+    const restarted = new HealthMonitor(config, new StateManager(dir), runner, scan);
+    await restarted.refresh();
+    expect(restarted.snapshot().summary).toMatchObject({
+        status: "ok", episodeCount: 1, imports: { lastSuccessfulCheck: now, lastEpisodeCreated: later, consecutiveFailures: 30 },
+    });
+    expect(restarted.snapshot().diagnostics.providers[2]).toMatchObject({ status: "ok", lastSuccess: later });
+});
+
+it("persists actual translation calls, detects partial runs and clears active warnings after a successful retry", async () => {
+    config.translation.skip_if_same = false;
+    const mock = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ choices: [{ message: { content: "Ok" } }] })));
+    vi.stubGlobal("fetch", mock);
+    vi.spyOn(InstapaperClient.prototype, "getBookmarks").mockResolvedValue(
+        [1, 2].map(bookmark_id => ({ bookmark_id, title: "Private", url: "", type: "bookmark", description: "", hash: "" })));
+    vi.spyOn(InstapaperClient.prototype, "getBookmarkText").mockResolvedValue("<p>Article</p>");
+    vi.mocked(synthesize).mockResolvedValueOnce(12).mockRejectedValueOnce(Error("provider error")).mockResolvedValue(10);
+    await expect(runPipeline(config, state, { kind: "scheduled" })).rejects.toThrow("1 of 2");
+    await monitor.refresh();
+    expect(monitor.snapshot()).toMatchObject({
+        summary: { status: "degraded", imports: { lastSuccessfulCheck: now, lastEpisodeCreated: now, consecutiveFailures: 1 } },
+        diagnostics: { lastAutomaticOutcome: "partial" },
+    });
+    expect(monitor.snapshot().diagnostics.providers[2]).toMatchObject({ status: "error", lastSuccess: now });
+    vi.setSystemTime(new Date(later));
+    await runPipeline(config, state, { kind: "retry", bookmarkId: "2" });
+    await monitor.refresh();
+    expect(monitor.snapshot().summary.status).toBe("ok");
+    expect(monitor.snapshot().diagnostics.providers[1]).toMatchObject({ status: "ok", lastSuccess: now });
+    expect(monitor.snapshot().diagnostics.providers[2]).toMatchObject({ status: "ok", lastSuccess: later });
+    expect(mock).toHaveBeenCalledTimes(4);
+});
+
+it("observes a real cron task, detects missed slots and distinguishes stopped scheduling", async () => {
+    const task = startScheduler("*/30 * * * *", runner);
+    try {
+        await monitor.refresh();
+        expect(monitor.snapshot().summary.scheduler).toEqual({ enabled: true, nextRun: later });
+        vi.setSystemTime(new Date(Date.parse(later) + 60_001));
+        expect(monitor.snapshot()).toMatchObject({ summary: { status: "degraded" }, diagnostics: { missed: true } });
+        runner.scheduleTick(task, false);
+        expect(monitor.snapshot().summary.status).toBe("ok");
+        runner.scheduleTick(task, true);
+        expect(monitor.snapshot().diagnostics.missed).toBe(true);
+    } finally {
+        task.destroy();
+    }
+    expect(monitor.snapshot().summary.scheduler).toEqual({ enabled: false, nextRun: null });
+    expect(monitor.snapshot().summary.status).toBe("ok");
+});
+
+it("reports backup problems, full storage, recovery, disabled integrations and configuration without leaking stored values", async () => {
+    const path = join(dir, "state.json");
+    writeFileSync(path, JSON.stringify({
+        processedBookmarks: { [episode.bookmarkId]: episode }, lastRun: later,
+        health: { backup: { lastSuccess: now, failed: true, message: "private" }, providers: { spotify: { failed: true } } },
+    }));
+    await monitor.refresh();
+    expect(monitor.snapshot()).toMatchObject({
+        summary: { status: "degraded", imports: { status: "ok", lastSuccessfulCheck: null, lastEpisodeCreated: now } },
+        diagnostics: { backup: { status: "error", lastSuccess: now }, recoveryMode: false },
+    });
+    expect(JSON.stringify(monitor.snapshot())).not.toContain("private");
+    writeFileSync(path, JSON.stringify({ processedBookmarks: {}, lastRun: now }));
+    scan.mockResolvedValueOnce({ ...okDisk, freeBytes: 0, writable: false });
+    await monitor.refresh();
+    expect(monitor.snapshot().summary.storage.status).toBe("unhealthy");
+    scan.mockResolvedValueOnce({ ...okDisk, freeBytes: 10 });
+    await monitor.refresh();
+    expect(monitor.snapshot().summary.storage.status).toBe("degraded");
+    writeFileSync(path, "private-invalid-data");
+    await monitor.refresh();
+    expect(monitor.snapshot().diagnostics.recoveryMode).toBe(true);
+    expect(readFileSync(path, "utf8")).toBe("private-invalid-data");
+    rmSync(path);
+    scan.mockResolvedValueOnce({ ...okDisk, unreferenced: 2 });
+    await monitor.refresh();
+    expect(monitor.snapshot().diagnostics.recoveryMode).toBe(true);
+    await monitor.refresh();
+    expect(monitor.snapshot().summary.status).toBe("ok");
+    config.instapaper.password = "";
+    monitor.configure(config);
+    expect(monitor.snapshot()).toMatchObject({ summary: { status: "unhealthy" }, diagnostics: { configurationProblems: ["instapaper"] } });
+});
+
+it("counts files without changing them, following symlinks or reporting false missing files on truncation", async () => {
+    const audio = join(dir, "audio");
+    mkdirSync(audio);
+    writeFileSync(join(audio, "saved.mp3"), "audio");
+    writeFileSync(join(audio, "empty.mp3"), "");
+    writeFileSync(join(audio, "extra.mp3"), "other");
+    writeFileSync(join(audio, "skip.txt"), "skip");
+    symlinkSync(join(audio, "saved.mp3"), join(audio, "link.mp3"));
+    const files = readdirSync(audio);
+    const names = new Set(["saved.mp3", "empty.mp3", "missing.mp3", "link.mp3"]);
+    expect(await inspectStorage(dir, names)).toMatchObject({
+        missing: 2, empty: 1, unreferenced: 1, libraryBytes: 5, truncated: false, freeBytes: expect.any(Number),
+    });
+    expect(await inspectStorage(dir, names, 2)).toMatchObject({ truncated: true, missing: null });
+    expect(readdirSync(audio)).toEqual(files);
+    expect(readFileSync(join(audio, "saved.mp3"), "utf8")).toBe("audio");
+});
+
+it("counts queued and running work and shares an in-flight storage check", async () => {
+    let finish!: () => void;
+    const first = enqueueWork(() => new Promise<void>(resolve => { finish = resolve; }));
+    const second = enqueueWork(async () => {});
+    await Promise.resolve();
+    try {
+        await Promise.all([monitor.refresh(), monitor.refresh()]);
+        expect(scan).toHaveBeenCalledOnce();
+        expect(monitor.snapshot().diagnostics.jobs).toEqual({ queued: 1, running: 1 });
+    } finally {
+        finish();
+        await Promise.all([first, second]);
+    }
+    expect(monitor.snapshot().diagnostics.jobs).toEqual({ queued: 0, running: 0 });
+});
+
+it("rechecks the library after a concurrent import and reports storage transitions after any refresh", async () => {
+    const blocked: boolean[] = [];
+    monitor.onStorageChange = () => blocked.push(monitor.storageBlocked);
+    const completed = monitor.refresh();
+    state.addProcessed(episode);
+    scan.mockResolvedValueOnce({ ...okDisk, freeBytes: 0, writable: false });
+    monitor.libraryChanged();
+    await completed;
+    await monitor.refresh();
+    expect(monitor.snapshot().summary).toMatchObject({ episodeCount: 1, status: "unhealthy" });
+    expect(blocked).toEqual([true]);
+    await monitor.refresh();
+    expect(monitor.snapshot().summary.status).toBe("ok");
+    expect(blocked).toEqual([true, false]);
+});
+
+it("keeps admin and liveness available with a damaged library, and blocks writes until recovery", async () => {
+    const path = join(dir, "state.json");
+    writeFileSync(path, "broken state");
+    await monitor.refresh();
+    const request = await start();
+    const login = await request("/api/admin/login", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: "test-password" }),
+    });
+    const headers = { cookie: login.headers.get("set-cookie")!.split(";")[0] };
+    expect((await request("/healthz")).status).toBe(200);
+    expect(await (await request("/api/health", { headers })).json()).toMatchObject({
+        status: "unhealthy", diagnostics: { recoveryMode: true },
+    });
+    expect(await (await request("/api/onboarding/status", { headers })).json()).toMatchObject({ runnable: false });
+    expect((await request("/api/trigger", { headers, method: "POST" })).status).toBe(409);
+    expect(launch).not.toHaveBeenCalled();
+    expect(readFileSync(path, "utf8")).toBe("broken state");
+    writeFileSync(path, JSON.stringify({ processedBookmarks: {}, lastRun: null }));
+    await monitor.refresh();
+    expect(await (await request("/api/health", { headers })).json()).toMatchObject({
+        status: "ok", diagnostics: { recoveryMode: false },
+    });
+    expect(await (await request("/api/onboarding/status", { headers })).json()).toMatchObject({ runnable: true });
+});
+
+it("reports an interrupted child once, without double counting a worker that saved its own report", async () => {
+    const crashed = new ImportRunner(async () => { throw Error("worker stopped"); }, state);
+    await crashed.start({ kind: "scheduled" });
+    await monitor.refresh();
+    expect(monitor.snapshot().summary.imports).toMatchObject({ status: "unhealthy", consecutiveFailures: 1 });
+    const failed = new ImportRunner(async () => {
+        state.recordImport({ ...run, status: "failed", problem: "List unavailable" });
+        throw Error("failed");
+    }, state);
+    await failed.start({ kind: "scheduled" });
+    await monitor.refresh();
+    expect(monitor.snapshot().summary.imports.consecutiveFailures).toBe(2);
+    expect(state.getImportHistory()).toHaveLength(2);
+});

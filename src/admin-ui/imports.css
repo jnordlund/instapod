@@ -39,3 +39,30 @@
   .tabs { gap: 5px; }
   .tabs .tab { font-size: 0.75rem; padding-inline: 0; }
 }
+
+#statusBadge, .health-link { font-family: inherit; cursor: pointer; }
+#statusBadge.danger { background: var(--danger-soft); color: var(--danger-text); }
+#statusBadge:hover, .health-link { text-decoration: underline; text-underline-offset: 3px; }
+#healthPanel h2, #healthPanel .form-help { margin: 0; }
+.health-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px 18px;
+  margin: 14px 0;
+  font-variant-numeric: tabular-nums;
+}
+.health-grid dt { color: var(--text2); font-size: .8rem; }
+.health-grid dd { font-weight: 500; }
+#healthWarnings:not(:empty) {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--warning-soft);
+}
+#healthWarnings li + li { margin-top: 6px; }
+.health-link { font-size: inherit; background: none; border: 0; color: var(--accent-text); font-weight: 500; }
+#healthPanel details { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 12px; }
+#healthDetails { margin-bottom: 0; }
+@media (max-width: 550px) {
+  #healthTimes { gap: 8px; }
+}
