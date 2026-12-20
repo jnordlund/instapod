@@ -76,6 +76,11 @@
       </details>
     </section>
     <div id="importNotice" class="form-help" role="status"></div>
+    <section class="card" id="providerPanel" hidden>
+      <h2>Provider interruptions</h2>
+      <p class="form-help">Save any changes in Configuration before checking a service. Deferred articles keep their previous retry counts.</p>
+      <ul id="providerList"></ul>
+    </section>
     <details class="card" id="failurePanel" open hidden>
       <summary>Waiting and paused articles <span id="failureCount"></span></summary>
       <p class="form-help">Run Now, startup and scheduled imports skip an article for 1 hour after the first failure and 6 hours after the second. After three failures, you must retry it manually.</p>

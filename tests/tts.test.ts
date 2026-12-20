@@ -189,3 +189,16 @@ describe("TTS providers", () => {
         expect(await readFile(path)).toEqual(previousAudio);
     }, 15_000);
 });
+
+it("returns sanitized quota information across the isolated TTS worker boundary", async () => {
+    const app = express();
+    app.post("/audio/speech", (_req, res) => res.status(429).json({ error: { code: "insufficient_quota", message: "private" } }));
+    const server = app.listen(0, "127.0.0.1");
+    servers.push(server);
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const port = (server.address() as import("node:net").AddressInfo).port;
+    const err = await synthesize("Test", await output(), { ...baseTts, provider: "openai",
+        openai: { ...DEFAULT_OPENAI_TTS, api_mode: "speech", api_base: "http://127.0.0.1:" + port } }).catch(e => e);
+    expect(err).toMatchObject({ issue: { reason: "quota", retryAt: null } });
+    expect(err.message).not.toContain("private");
+});

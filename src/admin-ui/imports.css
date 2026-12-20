@@ -66,3 +66,4 @@
 @media (max-width: 550px) {
   #healthTimes { gap: 8px; }
 }
+#providerList .history-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }

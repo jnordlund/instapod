@@ -119,6 +119,15 @@ After fixing the problem, open **Imports → Waiting and paused articles** and s
 
 Instapod fetches article text again on retry. It reuses completed translations when the article and translation settings still match. If only the title translated successfully, Instapod can reuse that title. Private cache files in `data_dir/translation-cache/` can contain translated text. Keep the directory and backups private. Instapod removes the entry after saving the episode, ignores entries after seven days and cleans up expired files on the next import. If private storage is unavailable, the import can continue and a retry may require another translation.
 
+### Shared provider interruptions
+
+**Imports → Provider interruptions** shows the affected service, reason, deferred count for the last affected batch and the next eligible check. An Instapaper list failure can occur before a count is available. Article-specific failures such as unreadable text keep their own retry schedules.
+
+- Invalid credentials, denied access and exhausted quota pause the affected service across restarts. Correct the settings or billing problem, save changes, then choose **Check service**. The check uses the saved settings and may incur a small translation or narration charge. It never uploads an episode.
+- Rate limits and temporary outages respect `Retry-After` when available and otherwise wait five minutes. A later import can try the service again after that time. Explicit checks respect the same deadline.
+- A shared error stops further requests to that service in the run. Work already in flight can finish. Cached translations and articles that bypass translation can still proceed when translation is paused. The selected TTS provider and API mode stay unchanged.
+- After a successful check, use **Run Now** or wait for the schedule. The normal article limit, existing retry counts and deliberate pauses still apply. Use **Re-import** separately for a deleted episode. Spotify has its own approval and retry controls.
+
 ## Monitoring Instapod
 
 Open **Admin → Imports → System health** or click the status badge at the top of admin. The panel shows the most recent automatic check, when an episode was last saved, and the next scheduled run. Expand **Services, storage and jobs** for details. The panel shows local times. API timestamps use UTC, with `null` for unknown times.
@@ -355,7 +364,8 @@ The matching environment variables are `SPOTIFY_UPLOAD_EPISODE_LIMIT` and `SPOTI
 | `GET` | `/:token/feed` | RSS podcast feed when feed access protection is enabled |
 | `GET` | `/:token/audio/:filename` | Stream MP3 when feed access protection is enabled |
 | `POST` | `/api/trigger` | Manually trigger a pipeline run when setup is complete |
-| `GET` | `/api/imports` | Read recent runs, waiting and paused articles, and deleted episodes |
+| `GET` | `/api/imports` | Read recent runs, provider pauses, waiting articles and deleted episodes |
+| `POST` | `/api/providers/:service/check` | Test the paused service with saved settings |
 | `POST` | `/api/imports/:id/retry` | Retry outstanding failures from a saved run up to the article limit |
 | `POST` | `/api/imports/articles/:id/retry` | Retry a single failed bookmark immediately, including a paused one |
 | `POST` | `/api/deleted/:id/reimport` | Re-import a deleted local episode without uploading to Spotify |

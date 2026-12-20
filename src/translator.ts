@@ -1,4 +1,5 @@
 import type { ProviderCalls } from "./provider-calls.js";
+import { checkProvider, checkingImport, providerRequest, ProviderError, responseError, serviceError } from "./provider.js";
 import { franc } from "franc-min";
 import type { TranslationConfig } from "./types.js";
 import { splitText } from "./tts-text.js";
@@ -65,6 +66,7 @@ export async function translateText(
     const translated: string[] = [];
 
     for (const chunk of chunks) {
+        checkProvider("translation");
         const segment = translateSegment(chunk, config, false);
         translated.push(await (calls ? calls.track("openai", segment) : segment));
     }
@@ -88,6 +90,7 @@ export async function translateTitle(
             return title;
         }
     }
+    checkProvider("translation");
     const segment = translateSegment(title, config, true);
     return calls ? calls.track("openai", segment) : segment;
 }
@@ -116,7 +119,7 @@ export async function testTranslationConfig(
     });
 
     if (!response.ok) {
-        throw new Error(`Translation API error (${response.status})`);
+        throw await responseError(response, `Translation API error (${response.status})`);
     }
 
     const data = (await response.json()) as {
@@ -135,7 +138,7 @@ async function translateSegment(
     isTitle: boolean,
     depth = 0
 ): Promise<string> {
-    const data = await callChatCompletions(text, config, isTitle);
+    const data = await providerRequest("translation", () => callChatCompletions(text, config, isTitle));
     const choice = Array.isArray(data?.choices) ? data.choices[0] : undefined;
     if (!choice) throw new Error("Translation API returned no choice");
     if (choice.finish_reason === "length") {
@@ -195,11 +198,14 @@ async function callChatCompletions(
             if (!response.ok) {
                 // Providers can echo the article or credentials in an error response.
                 status = response.status;
-                await response.body?.cancel();
+                const failure = await responseError(response, `Translation API error (${status})`);
+                if (failure instanceof ProviderError && (checkingImport() || failure.issue.retryAt === null || response.headers.has("retry-after"))) throw failure;
             } else {
                 return await response.json();
             }
         } catch (err) {
+            if (err instanceof ProviderError) throw err;
+            if (checkingImport() && !(err instanceof SyntaxError)) throw serviceError("Translation connection failed", 503);
             if (err instanceof SyntaxError) throw new Error("Translation API returned invalid JSON");
         }
         const reason = status ? `HTTP ${status}` : "connection or response error";

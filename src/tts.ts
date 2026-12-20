@@ -1,3 +1,4 @@
+import { ProviderError } from "./provider.js";
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { mkdirSync } from "node:fs";
@@ -47,7 +48,7 @@ export async function synthesize(
             child.on("close", (code, signal) => {
                 try {
                     const result = JSON.parse(stdout);
-                    if (result.error) { reject(new Error(result.error)); return; }
+                    if (result.error) { reject(result.providerIssue ? new ProviderError(result.error, result.providerIssue) : new Error(result.error)); return; }
                     if (workerError || code !== 0 || !Number.isFinite(result.duration) || result.duration <= 0) {
                         reject(new Error(workerError ?? `TTS worker stopped (${signal ?? code})`));
                         return;

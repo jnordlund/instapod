@@ -1,3 +1,5 @@
+import type { ProviderPause } from "./provider.js";
+
 // ── Shared types for Instapod ──
 
 export interface InstapaperConfig {
@@ -202,6 +204,7 @@ export interface ImportRun {
     waiting?: number;
     paused?: number;
     deferred?: number;
+    providerDeferred?: Record<string, number>;
     issues: ImportIssue[];
     problem?: string;
 }
@@ -220,6 +223,7 @@ export interface AppState {
     processedBookmarks: Record<string, ProcessedBookmark>;
     deletedBookmarks?: DeletedBookmark[];
     importHistory?: ImportRun[];
+    providerPauses?: ProviderPause[];
     articleFailures?: Record<string, ArticleFailure>;
     lastRun: string | null; // ISO 8601
 }

@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { services, validPause, type ProviderPause, type Service } from "./provider.js";
 import { withStateLock } from "./state-lock.js";
 import { providerNames, type Observations } from "./provider-calls.js";
 import type { AppState, ArticleFailure, DeletedBookmark, ImportIssue, ImportRun, ProcessedBookmark, SpotifyUploadState } from "./types.js";
@@ -59,6 +60,9 @@ function isImportRun(run: unknown): boolean {
         && (run.problem === undefined || typeof run.problem === "string")
         && [run.found, run.imported, run.failed, run.waiting ?? 0, run.paused ?? 0, run.deferred ?? 0]
             .every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)
+        && (run.providerDeferred === undefined || (isRecord(run.providerDeferred) &&
+            Object.entries(run.providerDeferred).every(([service, count]) => services.some(s => s === service)
+                && typeof count === "number" && Number.isSafeInteger(count) && count >= 0)))
         && Array.isArray(run.issues) && run.issues.every(isImportIssue);
 }
 
@@ -93,6 +97,7 @@ function isAppState(value: unknown): value is AppState {
         && (value.lastRun === null || typeof value.lastRun === "string")
         && (value.importHistory === undefined ||
             (Array.isArray(value.importHistory) && value.importHistory.every(isImportRun)))
+        && (value.providerPauses === undefined || (Array.isArray(value.providerPauses) && value.providerPauses.every(validPause)))
         && (value.articleFailures === undefined ||
             (isRecord(value.articleFailures) && Object.entries(value.articleFailures).every(([id, entry]) => isFailureRecord(id, entry))))
         && (value.deletedBookmarks === undefined ||
@@ -156,6 +161,17 @@ export class StateManager {
 
     isProcessed(bookmarkId: string): boolean {
         return bookmarkId in this.load().processedBookmarks;
+    }
+
+    getProviderPauses(): ProviderPause[] {
+        return this.load().providerPauses ?? [];
+    }
+
+    setProviderPause(service: Service, pause?: ProviderPause): void {
+        this.mutate(state => {
+            state.providerPauses = (state.providerPauses ?? []).filter(p => p.service !== service);
+            if (pause) state.providerPauses.push(pause);
+        });
     }
 
     getImportSnapshot() {

@@ -1,3 +1,4 @@
+import { checkProvider, DeferredProvider, ProviderChecks, providerRequest } from "./provider.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
@@ -12,11 +13,6 @@ import { isArticleFailure, isRetryable, StateManager } from "./state.js";
 import { uploadSavedEpisode } from "./spotify-capacity.js";
 import { ProviderCalls } from "./provider-calls.js";
 import { enqueueWork } from "./work-queue.js";
-
-const MAX_CONCURRENCY = Math.max(
-    1,
-    Number.parseInt(process.env.PIPELINE_MAX_CONCURRENCY ?? "1", 10) || 1
-);
 
 interface Candidate {
     bookmarkId: string;
@@ -86,7 +82,8 @@ async function selectArticles(
     console.log("[worker] Fetching bookmarks from Instapaper...");
     const tags = config.filters.tags;
     for (const tag of tags.length ? tags : [undefined]) {
-        const bookmarks = await calls.track("instapaper", client.getBookmarks(tag !== undefined ? { tag } : undefined));
+        const bookmarks = await providerRequest("instapaper", () =>
+            calls.track("instapaper", client.getBookmarks(tag !== undefined ? { tag } : undefined)));
         for (const bookmark of bookmarks) {
             consider({ bookmarkId: String(bookmark.bookmark_id), title: bookmark.title, originalUrl: articleUrl(bookmark.url) });
         }
@@ -100,6 +97,13 @@ export class PartialImportError extends Error {}
 /** Keep failure context without persisting provider output, article text or credentials. */
 export async function runPipeline(
     config: AppConfig, state: StateManager, request: ImportRequest = { kind: "manual" }
+): Promise<ImportRun> {
+    const checks = new ProviderChecks(state);
+    return checks.run(() => importArticles(config, state, request, checks));
+}
+
+async function importArticles(
+    config: AppConfig, state: StateManager, request: ImportRequest, checks: ProviderChecks
 ): Promise<ImportRun> {
     const calls = new ProviderCalls();
     const run: ImportRun = {
@@ -119,6 +123,10 @@ export async function runPipeline(
             const consume = async () => {
                 for (let item = queue.shift(); item; item = queue.shift()) {
                     const issue = await processBookmark(item, client, config, state, audioDir, calls);
+                    if (issue instanceof DeferredProvider) {
+                        checks.defer(issue.service);
+                        continue;
+                    }
                     if (issue) run.issues.push(issue);
                     if (issue && isArticleFailure(issue)) {
                         run.failed++;
@@ -129,7 +137,8 @@ export async function runPipeline(
                 }
             };
             // If saving retry state fails, stop starting paid work and let in-flight jobs finish.
-            const workers = Array.from({ length: Math.min(MAX_CONCURRENCY, queue.length) }, consume);
+            const concurrency = Math.max(1, Number.parseInt(process.env.PIPELINE_MAX_CONCURRENCY ?? "1", 10) || 1);
+            const workers = Array.from({ length: Math.min(checks.recovering ? 1 : concurrency, queue.length) }, consume);
             try {
                 await Promise.all(workers);
             } catch (error) {
@@ -138,10 +147,16 @@ export async function runPipeline(
                 throw error;
             }
         }
-        const hasErrors = run.failed > 0 || run.issues.some(issue => issue.stage === "spotify");
+        const blocked = checks.finish();
+        if (Object.keys(blocked).length) run.providerDeferred = blocked;
+        const hasErrors = !!run.providerDeferred || run.failed > 0 || run.issues.some(issue => issue.stage === "spotify");
         const held = !run.found && (run.waiting || run.paused);
         run.status = hasErrors ? (run.imported ? "partial" : "failed") : held ? "partial" : "completed";
     } catch (error) {
+        if (error instanceof DeferredProvider) {
+            run.problem = "Instapaper is paused. Check the provider status in Imports.";
+            throw error;
+        }
         run.problem = request.kind === "retry" || request.kind === "reimport"
             ? "Could not prepare this selection. Refresh Imports and try again."
             : "Could not prepare the import. Check Instapaper access and local storage.";
@@ -151,6 +166,10 @@ export async function runPipeline(
         state.recordImport(run, calls.results);
     }
 
+    if (run.providerDeferred && !run.failed) {
+        const ErrorType = run.imported ? PartialImportError : Error;
+        throw new ErrorType("Provider unavailable. See Imports.");
+    }
     if (run.failed) {
         const ErrorType = run.imported ? PartialImportError : Error;
         throw new ErrorType(`Could not import ${run.failed} of ${run.found} bookmarks`);
@@ -165,11 +184,13 @@ async function processBookmark(
     state: StateManager,
     audioDir: string,
     calls: ProviderCalls,
-): Promise<ImportIssue | undefined> {
+): Promise<ImportIssue | DeferredProvider | undefined> {
     const { bookmarkId: id, title, originalUrl, deleted } = article;
     let stage: ImportStage = "fetch";
     try {
-        const html = await calls.track("instapaper", client.getBookmarkText(id));
+        const tts = config.tts.provider ?? "edge-tts";
+        checkProvider(tts);
+        const html = await providerRequest("instapaper", () => calls.track("instapaper", client.getBookmarkText(id)));
         stage = "parse";
         const parsed = parseArticle(id, title, originalUrl ?? deleted?.source ?? "", html, config.feed.language);
         stage = "translate";
@@ -187,7 +208,7 @@ async function processBookmark(
         stage = "narrate";
         const filename = generateFilename(id, translatedTitle);
         const outputPath = join(audioDir, filename);
-        const duration = await calls.track("tts", synthesize(textForTTS, outputPath, config.tts));
+        const duration = await providerRequest(tts, () => calls.track("tts", synthesize(textForTTS, outputPath, config.tts)));
         const episode: ProcessedBookmark = {
             bookmarkId: id, title: translatedTitle, source: parsed.source, originalUrl,
             voice: config.tts.provider === "openai" ? config.tts.openai?.voice : config.tts.voice,
@@ -213,6 +234,7 @@ async function processBookmark(
         }
         console.log(`[worker] ✓ Completed: "${translatedTitle}" (${duration}s)`);
     } catch (error) {
+        if (error instanceof DeferredProvider) return error;
         console.error(`[worker] Failed at ${stage} for bookmark ${id}:`, error);
         return { bookmarkId: id, title, stage, originalUrl };
     }

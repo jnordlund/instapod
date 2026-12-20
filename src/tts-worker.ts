@@ -1,4 +1,5 @@
 /** Isolated speech worker. Text and credentials travel over stdin, never argv. */
+import { ProviderError } from "./provider.js";
 import { synthesizeToFile } from "./tts-engine.js";
 
 async function main() {
@@ -18,6 +19,9 @@ async function main() {
 }
 
 main().catch((err) => {
-    process.stdout.write(JSON.stringify({ error: err instanceof Error ? err.message : "TTS generation failed" }));
+    process.stdout.write(JSON.stringify({
+        providerIssue: err instanceof ProviderError ? err.issue : undefined,
+        error: err instanceof Error ? err.message : "TTS generation failed",
+    }));
     process.exitCode = 1;
 });

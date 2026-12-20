@@ -43,6 +43,9 @@ function renderRun(run) {
   if (spotify) stats.push(spotify + (spotify === 1 ? ' Spotify error' : ' Spotify errors'));
   item.append(summary, historyElement('p', run.problem || stats.join(' · '), 'history-stats'));
   const skipped = [];
+  for (const [service, count] of Object.entries(run.providerDeferred || {})) {
+    skipped.push(count + ' deferred by ' + providerNames[service]);
+  }
   if (run.deferred) skipped.push(run.deferred + ' deferred by the per-run limit');
   if (run.waiting) skipped.push(run.waiting + ' waiting');
   if (run.paused) skipped.push(run.paused + ' paused');
@@ -104,9 +107,11 @@ async function loadImports() {
   try {
     const response = await apiFetch('/api/imports');
     if (!response.ok) throw new Error('Could not load import history.');
-    const { runs, deleted, failures = [] } = await response.json();
+    const { runs, deleted, failures = [], providers = [] } = await response.json();
     if (version !== historyVersion) return;
     notice.textContent = '';
+    document.getElementById('providerPanel').hidden = !providers.length;
+    document.getElementById('providerList').replaceChildren(...providers.map(renderProvider));
     document.getElementById('failurePanel').hidden = failures.length === 0;
     document.getElementById('failureCount').textContent = '(' + failures.length + ')';
     document.getElementById('failureList').replaceChildren(...failures.map(renderFailure));
@@ -119,4 +124,34 @@ async function loadImports() {
   } catch (error) {
     if (version === historyVersion && error.message !== 'auth') notice.textContent = 'Could not load import history. Reopen this tab to retry.';
   }
+}
+
+const providerNames = { instapaper: 'Instapaper', translation: 'Translation', openai: 'OpenAI-compatible TTS', 'edge-tts': 'Edge TTS' };
+function renderProvider(pause) {
+  const reasons = { credentials: 'Check credentials and permissions', quota: 'Quota exhausted', 'rate-limit': 'Rate limited', outage: 'Temporarily unavailable' };
+  const row = historyElement('li', '', 'history-row');
+  const info = historyElement('div');
+  const name = providerNames[pause.service];
+  info.append(historyElement('strong', name + ' · ' + reasons[pause.reason]),
+    historyElement('p', (pause.deferred ? pause.deferred + ' deferred in the last affected batch. ' : '') +
+      (pause.retryAt ? 'Next eligible check from ' + formatLogTimestamp(pause.retryAt) : 'Check the service to resume imports.'), 'form-help'));
+  const button = historyElement('button', 'Check service', 'btn btn-ghost btn-sm');
+  button.dataset.retryAt = String(Date.parse(pause.retryAt) || 0);
+  button.addEventListener('click', async () => {
+    if (!confirm('Test ' + name + ' with saved settings? This may incur a small charge. Success resumes eligible articles on the next import.')) return;
+    button.dataset.checking = 'true';
+    button.disabled = true;
+    try {
+      const r = await apiFetch('/api/providers/' + encodeURIComponent(pause.service) + '/check', { method: 'POST' });
+      const data = await r.json();
+      showToast(r.ok ? 'Service ready for the next import.' : data.error, r.ok ? 'success' : 'error');
+    } catch {
+      showToast('Could not check service.', 'error');
+    } finally {
+      delete button.dataset.checking;
+      await loadImports();
+    }
+  });
+  row.append(info, button);
+  return row;
 }

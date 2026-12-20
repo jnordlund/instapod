@@ -39,6 +39,7 @@ function summarizeLibrary(state?: AppState) {
     const spotifyErrors = episodes.filter(ep => ep.spotify?.error && !ep.spotify.removedAt).length;
     return {
         filenames, history, waiting, paused, lastEpisodeCreated, spotifyErrors,
+        suspended: new Set(state?.providerPauses?.map(item => item.service)),
         episodeCount: episodes.length, lastRun: utc(state?.lastRun), missingIndex: !state,
     };
 }
@@ -64,6 +65,7 @@ export class HealthMonitor {
     private problems: string[] = [];
     private spotifyEnabled = false;
     private translationEnabled = false;
+    private ttsService: "edge-tts" | "openai" = "edge-tts";
     private readonly dataDir: string;
     onStorageChange?: () => void;
 
@@ -78,6 +80,7 @@ export class HealthMonitor {
         this.problems = configurationProblems(config);
         this.spotifyEnabled = !!config.spotify_upload?.enabled;
         this.translationEnabled = !!config.translation.api_key;
+        this.ttsService = config.tts.provider ?? "edge-tts";
     }
 
     private readState() {
@@ -132,9 +135,11 @@ export class HealthMonitor {
         const providers = providerNames.map(name => {
             const active = name === "spotify" ? this.spotifyEnabled : name !== "openai" || this.translationEnabled;
             const observation = history.providers?.[name];
+            const suspended = name !== "spotify" && this.library.suspended.has(
+                name === "openai" ? "translation" : name === "tts" ? this.ttsService : name);
             return {
                 name, lastSuccess: utc(observation?.lastSuccess),
-                status: !active ? "disabled" : !observation ? "unknown" : observation.failed ? "error" : "ok",
+                status: !active ? "disabled" : suspended || observation?.failed ? "error" : observation ? "ok" : "unknown",
             };
         });
         const backup = {

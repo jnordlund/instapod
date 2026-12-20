@@ -26,6 +26,7 @@ import { testTranslationConfig } from "./translator.js";
 import { synthesize } from "./tts.js";
 import { getTtsConfigIssues, resolveTtsConfig } from "./tts-config.js";
 import { listTtsModels } from "./tts-catalog.js";
+import { registerProviderChecks } from "./provider-admin.js";
 import { registerAdminUi } from "./admin-ui.js";
 import {
   cancelSpotifyHeadlessAuth,
@@ -102,7 +103,7 @@ export function createAdminRouter(
   });
 
   // Keep diagnostics and setup available without writing a replacement for a lost index.
-  router.use(["/api/trigger", "/api/imports", "/api/deleted", "/api/episodes", "/api/spotify/capacity"], (req, res, next) => {
+  router.use(["/api/trigger", "/api/imports", "/api/deleted", "/api/episodes", "/api/spotify/capacity", "/api/providers"], (req, res, next) => {
     if (!health.recoveryMode) {
       if (health.storageBlocked && req.method === "POST") {
         return res.status(409).json({ error: "Check storage in Imports before continuing." });
@@ -113,6 +114,8 @@ export function createAdminRouter(
     if (req.method === "GET" && req.baseUrl === "/api/imports") return res.json({ runs: [], deleted: [], failures: [] });
     res.status(409).json({ error: "Check library recovery in Imports before continuing." });
   });
+
+  registerProviderChecks(router, state, getConfig, () => health.libraryChanged());
 
   // ── API: Get config (credentials masked) ──
   router.get("/api/config", (_req, res) => {
@@ -549,7 +552,7 @@ export function createAdminRouter(
       ({ bookmarkId, title, stage, attempts, nextRetryAt }));
     const deleted = snapshot.deleted.map(({ bookmarkId, title, source, deletedAt }) =>
       ({ bookmarkId, title, source, deletedAt }));
-    res.set("Cache-Control", "private, no-store").json({ runs, deleted, failures });
+    res.set("Cache-Control", "private, no-store").json({ runs, deleted, failures, providers: state.getProviderPauses() });
   });
 
   router.post("/api/imports/articles/:id/retry", (req, res) => {

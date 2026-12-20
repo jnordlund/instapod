@@ -21,7 +21,7 @@ class Element {
     style = {};
     dataset = {};
     children: Element[] = [];
-    classList = { contains: () => false };
+    classList = { contains: () => false, add() {}, remove() {} };
     focus = vi.fn();
     getAttribute() { return null; }
     setAttribute() {}
@@ -63,6 +63,27 @@ function controls() {
 }
 
 describe("import controls", () => {
+    it("displays a service pause separately and asks before running a paid check", async () => {
+        const { ui, get, fetch, confirm } = controls();
+        const entry = { service: "translation", reason: "credentials", retryAt: null, deferred: 10 };
+        fetch.mockResolvedValueOnce(Response.json({ providers: [entry], deleted: [], runs: [] }));
+        await ui.loadImports();
+        expect(get("providerPanel").hidden).toBe(false);
+        expect(get("providerList").text).toContain("Check credentials");
+        expect(get("providerList").text).toContain("10 deferred");
+        expect(get("failurePanel").hidden).toBe(true);
+        const check = get("providerList").buttons[0];
+        await check.click!();
+        expect(fetch).toHaveBeenCalledOnce();
+        expect(confirm).toHaveBeenCalledWith(expect.stringContaining("charge"));
+        confirm.mockReturnValue(true);
+        fetch.mockResolvedValueOnce(Response.json({ ok: true }))
+            .mockResolvedValueOnce(Response.json({ providers: [], deleted: [], runs: [] }));
+        await check.click!();
+        expect(fetch.mock.calls[1][0]).toBe("/api/providers/translation/check");
+        expect(get("providerPanel").hidden).toBe(true);
+    });
+
     it("provides an editable, labelled number field with integer bounds", () => {
         const html = asset("index.html");
         const input = html.match(new RegExp(`<input[^>]*id="${limitId}"[^>]*>`))?.[0];

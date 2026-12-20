@@ -68,6 +68,7 @@ describe("admin UI", () => {
         expect(html).toContain('id="tab-imports"');
         expect(html).toContain('/admin/assets/imports.js');
         expect(html).toContain('/admin/assets/imports.css');
+        expect(html).toContain('id="providerPanel"');
         expect(html).toContain('id="healthPanel"');
         expect(html).toContain('/admin/assets/health.js');
         for (const path of [cssPath, scriptPath, "/admin/assets/imports.js", "/admin/assets/imports.css", "/admin/assets/health.js"]) {

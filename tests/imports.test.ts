@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { InstapaperClient } from "../src/instapaper.js";
 import { getOnboardingStatus } from "../src/onboarding.js";
+import { serviceError } from "../src/provider.js";
 import { ImportRunner } from "../src/scheduler.js";
 import { StateManager } from "../src/state.js";
 import * as spotify from "../src/spotify.js";
@@ -51,6 +52,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    vi.unstubAllEnvs();
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -381,4 +383,139 @@ it("protects the history, limits targeted actions to stored IDs and serializes n
         await enqueueWork(async () => {});
         await new Promise<void>(resolve => server.close(() => resolve()));
     }
+});
+
+const localFetch = globalThis.fetch;
+const translated = () => Response.json({ choices: [{ message: { content: "Translation" } }] });
+
+it("stops ten imports on one bad key, persists the pause and resumes through an authenticated check", async () => {
+    config.admin = secureAdminCredentials({ password: "test-password" });
+    Object.assign(config.translation, { api_key: "key", skip_if_same: false });
+    const list = vi.mocked(InstapaperClient.prototype.getBookmarks);
+    list.mockResolvedValue(Array.from({ length: 10 }, (_, i) => article(i + 1)));
+    const upstream = vi.fn(async () => new Response("private upstream body", { status: 401 }));
+    vi.stubGlobal("fetch", upstream);
+    for (const kind of ["scheduled", "startup", "manual"] as const) {
+        await expect(runPipeline(config, new StateManager(dir), { kind })).rejects.toThrow("Provider unavailable");
+    }
+    expect(upstream).toHaveBeenCalledOnce();
+    expect(state.getProviderPauses()).toEqual([{ service: "translation", reason: "credentials", retryAt: null, deferred: 10 }]);
+    expect(state.getImportSnapshot().failures.size).toBe(0);
+    expect(state.getLastRun()).toBeNull();
+    expect(state.getImportHistory()[0]).toMatchObject({ failed: 0, providerDeferred: { translation: 10 } });
+    expect(readFileSync(join(dir, "state.json"), "utf8")).not.toContain("private upstream body");
+    expect(synthesize).not.toHaveBeenCalled();
+    config.translation.api_key = "fixed";
+    const server = createServer(config, state, new ImportRunner()).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+        const base = "http://127.0.0.1:" + (server.address() as import("node:net").AddressInfo).port;
+        const probe = (cookie = "") => localFetch(base + "/api/providers/translation/check", { method: "POST", headers: { cookie } });
+        expect((await probe()).status).toBe(401);
+        const login = await localFetch(base + "/api/admin/login", { method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ password: "test-password" }) });
+        const cookie = login.headers.get("set-cookie")!.split(";")[0];
+        const translationHealth = async () => {
+            const response = await localFetch(base + "/api/health", { headers: { cookie } });
+            const report = await response.json();
+            return report.diagnostics.providers.find((provider: { name: string }) => provider.name === "openai");
+        };
+        expect(await translationHealth()).toMatchObject({ status: "error", lastSuccess: null });
+        expect((await probe(cookie)).status).toBe(502);
+        expect(state.getProviderPauses()).toHaveLength(1);
+        upstream.mockImplementation(async () => translated());
+        expect((await probe(cookie)).status).toBe(200);
+        await vi.waitFor(async () => expect(await translationHealth()).toMatchObject({
+            status: "ok", lastSuccess: expect.any(String),
+        }));
+        expect(state.getProviderPauses()).toEqual([]);
+        expect(synthesize).not.toHaveBeenCalled();
+        config.schedule.max_articles_per_run = 3;
+        expect(await runPipeline(config, state)).toMatchObject({ imported: 3, deferred: 7 });
+        expect(synthesize).toHaveBeenCalledTimes(3);
+        expect(spotify.uploadEpisodeToSpotify).toHaveBeenCalledTimes(3);
+    } finally { server.close(); }
+});
+
+it.each([429, 503])("observes Retry-After on %s and retries without counting an article failure", async status => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    Object.assign(config.translation, { api_key: "test", skip_if_same: false });
+    const upstream = vi.fn(async () => translated()).mockResolvedValueOnce(new Response("", { status, headers: { "Retry-After": "600" } }));
+    vi.stubGlobal("fetch", upstream);
+    await expect(runPipeline(config, state)).rejects.toThrow("Provider unavailable");
+    const then = Date.now() + 600_000;
+    expect(state.getProviderPauses()[0]).toMatchObject({ reason: status === 429 ? "rate-limit" : "outage", retryAt: new Date(then).toISOString() });
+    vi.setSystemTime(then - 1);
+    await expect(runPipeline(config, new StateManager(dir))).rejects.toThrow("Provider unavailable");
+    expect(upstream).toHaveBeenCalledOnce();
+    vi.setSystemTime(then);
+    expect((await runPipeline(config, state)).imported).toBe(1);
+    expect(state.getProviderPauses()).toEqual([]);
+    expect(state.getImportSnapshot().failures.size).toBe(0);
+});
+
+it("keeps a targeted article's existing retry state and separates quota from malformed content", async () => {
+    state.recordArticleFailure({ bookmarkId: "1", stage: "parse", title: "Original" });
+    const before = state.getImportSnapshot().failures;
+    Object.assign(config.translation, { api_key: "key", skip_if_same: false });
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: { code: "insufficient_quota" } }, { status: 429 }));
+    await expect(runPipeline(config, state, { kind: "retry", bookmarkId: "1" })).rejects.toThrow("Provider unavailable");
+    expect(state.getProviderPauses()[0]).toMatchObject({ reason: "quota", retryAt: null });
+    expect(state.getImportSnapshot().failures).toEqual(before);
+    vi.mocked(InstapaperClient.prototype.getBookmarks).mockResolvedValue([article(2), article(3)]);
+    vi.mocked(InstapaperClient.prototype.getBookmarkText).mockResolvedValueOnce("<img>");
+    await expect(runPipeline(config, state)).rejects.toThrow("Could not import 1 of 2");
+    expect(state.getImportHistory()[0]).toMatchObject({ failed: 1, providerDeferred: { translation: 1 } });
+    expect(state.getImportSnapshot().failures.get("2")?.stage).toBe("parse");
+    expect(fetch).toHaveBeenCalledOnce();
+});
+
+it("finishes work already in flight, defers queued TTS and uses the cache on recovery", async () => {
+    vi.stubEnv("PIPELINE_MAX_CONCURRENCY", "2");
+    vi.mocked(InstapaperClient.prototype.getBookmarks).mockResolvedValue([article(1),article(2),article(3)]);
+    Object.assign(config.translation, { api_key: "key", skip_if_same: false });
+    vi.stubGlobal("fetch", vi.fn(async () => translated()));
+    let finish!: () => void;
+    const active = new Promise<void>(resolve => { finish = resolve; });
+    vi.mocked(synthesize).mockImplementationOnce(async (_, file) => {
+        await active;
+        writeFileSync(file, "audio");
+        return 30;
+    }).mockImplementationOnce(async () => {
+        setImmediate(finish);
+        throw serviceError("offline fixture", 401);
+    });
+    await expect(runPipeline(config, state)).rejects.toThrow("Provider unavailable");
+    expect(state.getImportHistory()[0]).toMatchObject({ status: "partial", imported: 1, failed: 0, providerDeferred: { "edge-tts": 2 } });
+    expect(state.getProviderPauses()[0].reason).toBe("credentials");
+    expect(synthesize).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(spotify.uploadEpisodeToSpotify).toHaveBeenCalledOnce();
+    state.setProviderPause("edge-tts", undefined);
+    expect((await runPipeline(config, state)).imported).toBe(2);
+    expect(fetch).toHaveBeenCalledTimes(6);
+    expect(spotify.uploadEpisodeToSpotify).toHaveBeenCalledTimes(3);
+});
+
+it("imports a cached article while translation is paused without clearing the pause", async () => {
+    Object.assign(config.translation, { api_key: "key", skip_if_same: false });
+    vi.stubGlobal("fetch", vi.fn(async () => translated()));
+    vi.mocked(synthesize).mockRejectedValueOnce(Error("content issue"));
+    await expect(runPipeline(config, state)).rejects.toThrow("Could not import");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const pause = { service: "translation", reason: "credentials", retryAt: null, deferred: 1 } as const;
+    state.setProviderPause("translation", pause);
+    const run = await runPipeline(config, state, { kind: "retry", bookmarkId: "1" });
+    expect(run.imported).toBe(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(state.getProviderPauses()).toEqual([pause]);
+    expect(spotify.uploadEpisodeToSpotify).toHaveBeenCalledOnce();
+});
+
+it("pauses Instapaper list requests across restarts with no changes to per-article accounts", async () => {
+    const list = vi.mocked(InstapaperClient.prototype.getBookmarks).mockRejectedValueOnce(serviceError("offline", 401));
+    for (let trial = 0; trial < 2; trial++) await expect(runPipeline(config, new StateManager(dir))).rejects.toThrow("instapaper");
+    expect(list).toHaveBeenCalledOnce();
+    expect(state.getImportSnapshot().failures.size).toBe(0);
+    expect(state.getProviderPauses()[0].service).toBe("instapaper");
 });

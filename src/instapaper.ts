@@ -1,3 +1,4 @@
+import { responseError, serviceError } from "./provider.js";
 import OAuth from "oauth-1.0a";
 import { createHmac } from "node:crypto";
 import type {
@@ -127,8 +128,12 @@ export class InstapaperClient {
                 signal: timeout,
             });
             if (!response.ok) {
-                await response.body?.cancel();
-                throw new Error(authenticating
+                // A single bookmark can be restricted even when the account is fine.
+                if (response.status === 403 && url.endsWith("/get_text")) {
+                    await response.body?.cancel();
+                    throw new Error("Instapaper article access denied (403)");
+                }
+                throw await responseError(response, authenticating
                     ? "Instapaper authentication failed"
                     : `Instapaper API request failed (${response.status})`);
             }
@@ -137,8 +142,9 @@ export class InstapaperClient {
         } catch (error) {
             if (timeout.aborted) {
                 const operation = authenticating ? "authentication" : "API request";
-                throw new Error(`Instapaper ${operation} timed out`);
+                throw serviceError(`Instapaper ${operation} timed out`, 408);
             }
+            if (error instanceof TypeError) throw serviceError("Instapaper connection failed", 503);
             throw error;
         }
     }

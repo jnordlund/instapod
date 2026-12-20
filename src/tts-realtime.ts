@@ -1,13 +1,14 @@
+import { serviceError } from "./provider.js";
 import WebSocket from "ws";
 import type { OpenAiTtsConfig } from "./types.js";
 import { narrationInstructions } from "./tts-text.js";
 
-function realtimeError(status?: number): Error {
+function realtimeError(status?: number, code?: string, after?: string): Error {
     const hint = status === 401 ? "Check the TTS API key."
         : status === 403 ? "Check model access and API key permissions."
         : status === 429 ? "Check API quota and rate limits, then retry."
         : "Check the Realtime API base URL, model, voice, and supported settings.";
-    return new Error(`Realtime TTS API error${status ? ` (${status})` : ""}. ${hint}`);
+    return serviceError(`Realtime TTS API error${status ? ` (${status})` : ""}. ${hint}`, status ?? 400, after, code);
 }
 
 /** One isolated GA Realtime session per text chunk. Returns mono PCM16 at 24 kHz. */
@@ -37,15 +38,15 @@ export async function requestRealtimeAudio(
             if (error) reject(error); else resolve(pcm!);
         };
         const abort = () => finish(new Error("TTS generation cancelled"));
-        const timer = setTimeout(() => finish(new Error("Realtime TTS timed out. Retry or use shorter text.")), options.timeoutMs ?? 300_000);
+        const timer = setTimeout(() => finish(serviceError("Realtime TTS timed out. Retry or use shorter text.", 503)), options.timeoutMs ?? 300_000);
         options.signal?.addEventListener("abort", abort, { once: true });
         if (options.signal?.aborted) abort();
         ws.on("unexpected-response", (_request, response) => {
             response.destroy();
-            finish(realtimeError(response.statusCode));
+            finish(realtimeError(response.statusCode, undefined, response.headers["retry-after"]));
         });
-        ws.on("error", () => finish(new Error("Could not connect to the Realtime TTS API. Check the base URL, WebSocket support, and network connection.")));
-        ws.on("close", () => finish(new Error("Realtime TTS connection closed before narration completed")));
+        ws.on("error", () => finish(serviceError("Could not connect to the Realtime TTS API. Check the base URL, WebSocket support, and network connection.", 503)));
+        ws.on("close", () => finish(serviceError("Realtime TTS connection closed before narration completed", 503)));
         ws.on("message", (data, binary) => {
             if (settled) return;
             try {
@@ -56,7 +57,7 @@ export async function requestRealtimeAudio(
                     // Never expose upstream messages: they can contain credentials or article text.
                     const code = event.error?.code;
                     throw realtimeError(code === "invalid_api_key" ? 401
-                        : ["rate_limit_exceeded", "insufficient_quota"].includes(code) ? 429 : undefined);
+                        : ["rate_limit_exceeded", "insufficient_quota"].includes(code) ? 429 : code === "server_error" ? 503 : undefined, code);
                 }
                 if (event.type === "session.created" && phase === "created") {
                     phase = "updated";
@@ -96,6 +97,12 @@ export async function requestRealtimeAudio(
                     audio.set(key, chunks);
                 } else if (event.type === "response.done") {
                     const response = event.response;
+                    if (responseId && response?.id === responseId && response.status === "failed") {
+                        const code = response.status_details?.error?.code;
+                        if (code === "insufficient_quota" || code === "rate_limit_exceeded") throw realtimeError(429, code);
+                        if (code === "server_error") throw realtimeError(503);
+                        if (code === "invalid_api_key") throw realtimeError(401);
+                    }
                     if (!responseId || response?.id !== responseId || response.status !== "completed") {
                         throw new Error("Realtime TTS did not finish the narration; no episode was produced. Try shorter text or another model.");
                     }

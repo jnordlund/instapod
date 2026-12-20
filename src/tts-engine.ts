@@ -1,3 +1,4 @@
+import { ProviderError, responseError, serviceError } from "./provider.js";
 import { EdgeTTS } from "@andresaya/edge-tts";
 import { appendFile, readFile, unlink, writeFile } from "node:fs/promises";
 import type { OpenAiTtsConfig, TtsConfig } from "./types.js";
@@ -50,13 +51,12 @@ export async function synthesizeOpenAiChunk(text: string, config: OpenAiTtsConfi
         });
     } catch (err) {
         const timeout = err instanceof Error && ["TimeoutError", "AbortError"].includes(err.name);
-        throw new Error(timeout
+        throw serviceError(timeout
             ? "TTS API timed out. Retry or use shorter text."
-            : "Could not reach the TTS API. Check its base URL and network connection.");
+            : "Could not reach the TTS API. Check its base URL and network connection.", 503);
     }
     if (!response.ok) {
-        await response.body?.cancel();
-        throw apiError(response.status);
+        throw await responseError(response, apiError(response.status).message);
     }
     let audio: Buffer;
     try {
@@ -78,6 +78,9 @@ export async function synthesizeOpenAiChunk(text: string, config: OpenAiTtsConfi
         }
     } catch (err) {
         if (err instanceof SyntaxError) throw new Error("TTS API returned invalid audio JSON");
+        if (err instanceof TypeError || (err instanceof Error && err.name === "TimeoutError")) {
+            throw serviceError("TTS connection failed while receiving audio", 503);
+        }
         throw err;
     }
     mp3Duration(audio);
@@ -104,6 +107,7 @@ export async function synthesizeToFile(text: string, outputPath: string, config:
             try {
                 audio = await synthesizeOpenAiChunk(chunks[i], resolved.openai, signal);
             } catch (err) {
+                if (err instanceof ProviderError) throw err;
                 // The mode and chunk index are sufficient to locate a failure without logging text or credentials.
                 throw new Error(`TTS ${resolved.openai.api_mode} chunk ${i + 1}/${chunks.length}: ${err instanceof Error ? err.message : "Generation failed"}`);
             }
@@ -111,7 +115,16 @@ export async function synthesizeToFile(text: string, outputPath: string, config:
             const chunkPath = `${outputPath}.part${i}`;
             try {
                 const tts = new EdgeTTS();
-                await tts.synthesize(chunks[i], resolved.voice, { rate: resolved.rate, pitch: resolved.pitch });
+                try {
+                    await tts.synthesize(chunks[i], resolved.voice, { rate: resolved.rate, pitch: resolved.pitch });
+                } catch (error) {
+                    const { code, status } = (error ?? {}) as { code?: string; status?: number };
+                    if (code === "HANDSHAKE") throw serviceError("Edge TTS handshake failed", status ?? 503);
+                    if (code && ["NETWORK", "TIMEOUT", "ETIMEDOUT", "ENOTFOUND", "ECONNRESET", "ECONNREFUSED", "EAI_AGAIN"].includes(code)) {
+                        throw serviceError("Edge TTS connection failed", 503);
+                    }
+                    throw error;
+                }
                 await tts.toFile(chunkPath);
                 audio = await readFile(`${chunkPath}.mp3`);
             } finally {

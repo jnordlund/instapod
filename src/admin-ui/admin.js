@@ -189,7 +189,11 @@ function updateRunControls() {
   const label = startingImport ? 'Requesting import…'
     : importStatus === 'queued' ? 'Queued…'
     : importStatus === 'running' ? 'Running…' : '▶ Run Now';
-  document.querySelectorAll('#tab-imports button').forEach(button => { if (!button.dataset.navigation) button.disabled = !canRun; });
+  document.querySelectorAll('#tab-imports button').forEach(button => {
+    if (!button.dataset.navigation) {
+      button.disabled = !canRun || button.dataset.checking === 'true' || Number(button.dataset.retryAt) > Date.now();
+    }
+  });
   for (const id of ['triggerBtn', 'setupRunBtn']) {
     const btn = document.getElementById(id);
     if (btn.textContent.trim() !== label) btn.textContent = label;
