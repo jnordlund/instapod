@@ -82,6 +82,45 @@ function deferred() {
 }
 
 describe("Spotify retries", () => {
+    it("reopens the same error after a status retry and rejects stale or concurrent reviews", async () => {
+        const { config, state } = setup();
+        const error = "Still processing";
+        state.updateSpotify("123", { episodeId: "remote", error });
+        const app = express();
+        app.use(createAdminRouter(() => config, () => {}, state, new ImportRunner()));
+        const login = await request(app, "/api/admin/login", "POST", "", { password: "test-password" });
+        const cookie = String(login.headers["set-cookie"]).split(";")[0];
+        const read = async () => (await request(app, "/api/episodes", "GET", cookie)).body[0];
+        const count = async () => (await request(app, "/api/health", "GET", cookie)).body.diagnostics.spotifyErrors;
+        const path = "/api/episodes/123/spotify/";
+        const handle = (reviewId: string) => request(app, path + "handle", "POST", cookie, { reviewId });
+        const first = await read();
+        expect((await handle(first.spotifyReviewId)).status).toBe(204);
+        expect(await count()).toBe(0);
+        expect((await read()).spotifyReviewId).toBeUndefined();
+        expect(checkSpotifyEpisodeStatus).not.toHaveBeenCalled();
+        vi.mocked(checkSpotifyEpisodeStatus).mockResolvedValueOnce((await read()).spotify);
+        expect((await request(app, path + "retry", "POST", cookie)).status).toBe(202);
+        await enqueueWork(async () => {});
+        const second = await read();
+        expect(second.spotify.error).toBe(error);
+        expect(second.spotify.errorHandledAt).toBeUndefined();
+        expect(second.spotifyReviewId).not.toBe(first.spotifyReviewId);
+        expect(await count()).toBe(1);
+        expect((await handle(first.spotifyReviewId)).status).toBe(409);
+        const gate = deferred();
+        void enqueueWork(() => gate.promise);
+        vi.mocked(checkSpotifyEpisodeStatus).mockResolvedValueOnce({ episodeId: "remote" });
+        try {
+            expect((await request(app, path + "retry", "POST", cookie)).status).toBe(202);
+            expect((await handle(second.spotifyReviewId)).status).toBe(409);
+        } finally { gate.resolve(); }
+        await enqueueWork(async () => {});
+        expect(await count()).toBe(0);
+        expect(uploadEpisodeToSpotify).not.toHaveBeenCalled();
+        expect(deleteSpotifyEpisode).not.toHaveBeenCalled();
+    });
+
     it("prevents a queued retry from uploading after the library index disappears", async () => {
         const { retries, dir } = setup();
         const gate = deferred();

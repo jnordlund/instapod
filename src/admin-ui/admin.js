@@ -96,6 +96,10 @@ function spotifyEpisodeStatus(spotify, job) {
     : { filter: 'active', label: 'Uploading', title: 'Uploading to Spotify', icon: 'upload' };
   if (!spotify) return null;
   if (spotify.removedAt) return { filter: 'removed', label: 'Removed', title: 'Removed from Spotify', icon: 'removed' };
+  if (spotify.error && spotify.errorHandledAt && !spotify.awaitingApproval) return {
+    filter: 'handled', label: 'Handled', title: 'Reviewed Spotify error', icon: 'clock',
+    action: spotify.episodeUri || spotify.episodeId ? 'Retry status check' : 'Retry upload',
+  };
   if (spotify.awaitingApproval) return {
     filter: 'review', label: 'Review', title: 'Spotify full · Awaiting approval', icon: 'clock', action: 'Review upload',
   };
@@ -262,6 +266,7 @@ const pendingEpisodeActions = new Set();
 function matchesEpisode(ep, query, filter) {
   if (query && ![ep.title, ep.source].some(text => text?.toLowerCase().includes(query))) return false;
   if (!filter) return true;
+  if (filter === 'errors') return Boolean(ep.spotifyReviewId);
   return filter === (spotifyEpisodeStatus(ep.spotify, ep.spotifyRetry)?.filter ?? 'none');
 }
 
@@ -330,7 +335,7 @@ function setEpisodePending(id, pending) {
   const row = document.getElementById('episode-' + id);
   if (!row || !ep) return;
   const busy = episodeBusy(ep);
-  for (const button of row.querySelectorAll('.episode-voice, .episode-edit-btn, .episode-delete, .episode-save, .episode-confirm')) {
+  for (const button of row.querySelectorAll('.episode-voice, .episode-edit-btn, .episode-delete, .episode-save, .episode-confirm, .episode-handle')) {
     button.disabled = busy;
   }
   const retry = row.querySelector('.episode-retry');
@@ -351,7 +356,7 @@ function renderSpotifyStatus(ep, id, status) {
   if (!status) return '';
   const content = episodeIcon(status.icon) + '<span>' + status.label + '</span>';
   if (status.action) {
-    return `<button class="episode-status episode-review" title="${status.title}" aria-label="${status.label} · ${status.title}"
+    return `<button class="episode-status episode-review${status.filter === 'handled' ? ' episode-handled' : ''}" title="${status.title}" aria-label="${status.label} · ${status.title}"
       aria-describedby="title-${id}" aria-expanded="false" aria-controls="spotify-${id}"
       onclick="toggleEpisodePanel(this)">${content}${episodeIcon('chevron')}</button>`;
   }
@@ -395,9 +400,12 @@ function renderEpisode(ep) {
     ${status?.action ? `<div class="episode-panel" id="spotify-${id}" hidden>
       <div>
         <strong>${status.title}</strong>
+        ${ep.spotify.episodeId || ep.spotify.episodeUri ? 'Spotify ID saved' : 'No Spotify ID saved'}
         ${ep.spotify.error ? '<pre>' + escapeHtml(ep.spotify.error) + '</pre>' : ''}
+        ${ep.spotify.errorHandledAt ? '<div>Handled ' + escapeHtml(formatLogTimestamp(ep.spotify.errorHandledAt)) + ' · Excluded from monitoring</div>' : ''}
         ${ep.spotifyRetryIssue ? '<div class="spotify-retry-issue">' + escapeHtml(ep.spotifyRetryIssue) + '</div>' : ''}
       </div>
+      ${ep.spotifyReviewId ? `<button class="episode-handle" data-episode-id="${id}" onclick="handleSpotifyError(this)" ${disabled}>Mark as handled</button>` : ''}
       <button class="episode-retry" data-episode-id="${id}" onclick="retrySpotifyEpisode(this)" ${ep.spotifyRetryIssue ? 'disabled' : disabled}>
         ${episodeIcon(ep.spotify.awaitingApproval ? 'upload' : 'retry')}${status.action}
       </button>
@@ -578,7 +586,8 @@ async function loadEpisodes() {
     if (requestVersion !== episodeRequestVersion) return;
     const payload = JSON.stringify(episodes);
     if (payload === lastEpisodePayload) return;
-    if (lastEpisodePayload && !episodes.some(ep => ep.spotifyRetry) && currentConfig?.spotify_upload?.enabled) {
+    if (lastEpisodePayload && currentConfig?.spotify_upload?.enabled &&
+        !episodes.some(ep => ep.spotifyRetry) && episodes.some(spotifyCapacityChanged)) {
       loadSpotifyCapacity();
     }
     lastEpisodePayload = payload;
@@ -592,6 +601,14 @@ async function loadEpisodes() {
   } catch (e) {
     console.error('Failed to load episodes:', e);
   }
+}
+
+// A local review alone should never trigger a Spotify request.
+function spotifyCapacityChanged(ep) {
+  const previous = episodesById.get(ep.bookmarkId);
+  return previous?.spotifyRetry?.mode === 'upload' ||
+    previous?.spotify?.episodeId !== ep.spotify?.episodeId || previous?.spotify?.episodeUri !== ep.spotify?.episodeUri ||
+    previous?.spotify?.removedAt !== ep.spotify?.removedAt;
 }
 
 function renderEpisodeList() {
@@ -855,6 +872,30 @@ async function reviewSpotifyDeletion(episode) {
     if (dialog.returnValue !== 'delete') return;
   }
   return { showId: capacity.showId, episodeId: oldest?.id || '' };
+}
+
+async function handleSpotifyError(btn) {
+  const id = btn.dataset.episodeId;
+  const ep = episodesById.get(decodeURIComponent(id));
+  if (!ep?.spotifyReviewId || episodeBusy(ep)) return;
+  if (!confirm('Mark the Spotify error for “' + ep.title + '” as handled?\n\n' +
+    'This keeps the saved error and excludes it from monitoring. Nothing will be uploaded. ' +
+    'New failures and other warnings will still alert.')) return;
+  setEpisodePending(id, true);
+  try {
+    const r = await apiFetch('/api/episodes/' + id + '/spotify/handle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reviewId: ep.spotifyReviewId }),
+    });
+    if (!r.ok) throw new Error((await r.json()).error || 'Could not save the review.');
+    showToast('Spotify error marked as handled');
+  } catch (e) {
+    if (e.message !== 'auth') showToast(e.message || 'Network error', 'error', 7000);
+  } finally {
+    await Promise.all([loadEpisodes(), loadHealth()]);
+    setEpisodePending(id, false);
+  }
 }
 
 async function retrySpotifyEpisode(btn) {

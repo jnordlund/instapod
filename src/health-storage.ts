@@ -9,6 +9,7 @@ export interface StorageReport {
     missing: number | null;
     empty: number | null;
     unreferenced: number | null;
+    unreferencedFiles: { filename: string; bytes: number; modifiedAt: string }[];
     writable: boolean;
     truncated: boolean;
 }
@@ -23,12 +24,14 @@ export async function inspectStorage(dataDir: string, referenced: Set<string>, l
     const freeBytes = Math.max(0, Math.min(...volumes.map(disk => disk.bavail * disk.bsize)));
     const writable = freeBytes > 0 && await Promise.all(directories.map(dir =>
         access(dir, constants.W_OK | constants.X_OK))).then(() => true, () => false);
-    let libraryBytes = 0, empty = 0, unreferenced = 0, found = 0, visited = 0;
+    const unreferencedFiles: StorageReport["unreferencedFiles"] = [];
+    let libraryBytes = 0, empty = 0, found = 0, visited = 0, truncated = false;
     const directory = await opendir(audio);
     for await (const entry of directory) {
         if (++visited > limit || performance.now() > deadline) {
             // Missing files can't be counted until the entire directory has been examined.
-            return { freeBytes, writable, truncated: true, libraryBytes, empty, unreferenced, missing: null };
+            truncated = true;
+            break;
         }
         if (!entry.isFile() || !/\.mp3$/i.test(entry.name)) continue;
         const file = await lstat(join(audio, entry.name)).catch((error: NodeJS.ErrnoException) => {
@@ -40,8 +43,11 @@ export async function inspectStorage(dataDir: string, referenced: Set<string>, l
             found++;
             libraryBytes += file.size;
         } else {
-            unreferenced++;
+            unreferencedFiles.push({ filename: entry.name, bytes: file.size, modifiedAt: file.mtime.toISOString() });
         }
     }
-    return { freeBytes, writable, truncated: false, libraryBytes, empty, unreferenced, missing: referenced.size - found };
+    return {
+        freeBytes, writable, truncated, libraryBytes, empty, missing: truncated ? null : referenced.size - found,
+        unreferenced: unreferencedFiles.length, unreferencedFiles,
+    };
 }

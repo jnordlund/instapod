@@ -166,6 +166,8 @@ export interface SpotifyUploadState {
     awaitingApproval?: boolean;
     removedAt?: string;
     error?: string;
+    errorId?: string;
+    errorHandledAt?: string;
 }
 
 export type DeletedBookmark = Pick<ProcessedBookmark, "bookmarkId" | "title" | "source" | "originalUrl" | "spotify"> & {

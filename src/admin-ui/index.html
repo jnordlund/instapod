@@ -77,6 +77,14 @@
       <dl id="healthTimes" class="health-grid"></dl>
       <p class="history-stats" id="healthOutcome"></p>
       <ul id="healthWarnings"></ul>
+      <details id="unreferencedAudio" hidden>
+        <summary id="audioSummary">Unreferenced MP3s</summary>
+        <p id="audioRecovery" class="history-stats" hidden>The library index needs review. These files may belong to existing episodes. Keep all files in place until recovery is complete.</p>
+        <p id="audioGuidance" class="history-stats">These files are in the audio folder but have no matching library entry.
+          Compare each name and size with an earlier backup’s manifest and check the recording.
+          Keep a separate copy before moving anything. New library backups only include referenced audio.</p>
+        <ul id="audioFiles"></ul>
+      </details>
       <details>
         <summary>Services, storage and jobs</summary>
         <dl id="healthDetails" class="health-grid"></dl>
@@ -226,6 +234,8 @@
           <label for="episodeSpotifyFilter">Spotify status</label>
           <select id="episodeSpotifyFilter" aria-controls="episodeList">
             <option value="">All</option>
+            <option value="errors">Open errors</option>
+            <option value="handled">Handled</option>
             <option value="uploaded">Uploaded</option>
             <option value="active">In progress</option>
             <option value="review">Needs review</option>
@@ -464,7 +474,7 @@
           </g>
         </svg>
         <div id="spotifyStatus">
-          <h2>Spotify Upload</h2>
+          <h2 id="spotifyHeading" tabindex="-1">Spotify Upload</h2>
           <div id="spotifyStatusMain" role="status">Checking…</div>
         </div>
         <button type="button" class="spotify-primary" onclick="startSpotifyAuth()" id="spotifyAuthBtn" hidden>Authenticate</button>

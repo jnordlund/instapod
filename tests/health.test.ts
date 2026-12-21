@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +24,7 @@ vi.mock("../src/tts.js", async original => ({
 const now = "2026-12-20T08:00:00.000Z";
 const later = "2026-12-20T08:30:00.000Z";
 const okDisk: StorageReport = {
+    unreferencedFiles: [],
     freeBytes: 2 ** 32, libraryBytes: 0, missing: 0, empty: 0, unreferenced: 0, writable: true, truncated: false,
 };
 const scan = vi.fn<typeof inspectStorage>();
@@ -269,6 +270,84 @@ it("reports backup problems, full storage, recovery, disabled integrations and c
     expect(monitor.snapshot()).toMatchObject({ summary: { status: "unhealthy" }, diagnostics: { configurationProblems: ["instapaper"] } });
 });
 
+it("reviews private cached audio and nine saved errors independently of the service after an empty run", async () => {
+    config.spotify_upload!.enabled = true;
+    const audio = join(dir, "audio");
+    mkdirSync(audio);
+    for (let i = 0; i < 10; i++) {
+        const filename = i + ".mp3";
+        state.addProcessed({ ...episode, filename, bookmarkId: String(i),
+            spotify: i === 9 ? undefined : { error: "private failure", episodeId: i % 2 ? "remote" : undefined } });
+        writeFileSync(join(audio, filename), "audio");
+    }
+    const extras = ["private <extra>.mp3", "över.MP3"];
+    for (const name of extras) writeFileSync(join(audio, name), "spare");
+    const list = vi.spyOn(InstapaperClient.prototype, "getBookmarks").mockResolvedValue([]);
+    await runPipeline(config, state, { kind: "scheduled" });
+    state.recordProviderCalls({ spotify: { failed: true } });
+    scan.mockImplementation(inspectStorage);
+    monitor.configure(config);
+    await monitor.refresh();
+    const request = await start();
+    const login = await request("/api/admin/login", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: "test-password" }),
+    });
+    const headers = { cookie: login.headers.get("set-cookie")!.split(";")[0], "content-type": "application/json" };
+    const details = "/api/health?include=audio";
+    const review = (id: string, reviewId: string) => request(`/api/episodes/${id}/spotify/handle`, {
+        method: "POST", headers, body: JSON.stringify({ reviewId }),
+    });
+    const before = readFileSync(join(dir, "state.json"), "utf8");
+    for (const path of [details, "/api/episodes"]) expect((await request(path)).status).toBe(401);
+    expect((await request("/api/episodes/0/spotify/handle", { method: "POST" })).status).toBe(401);
+    config.admin!.allowed_cidrs = ["192.0.2.0/24"];
+    expect((await request(details, { headers })).status).toBe(403);
+    config.admin!.allowed_cidrs = [];
+    for (const path of ["/health?include=audio", "/healthz?include=audio", "/api/health"]) {
+        expect(await (await request(path, { headers })).text()).not.toMatch(/unreferencedFiles|private|\.mp3/i);
+    }
+    const response = await request(details, { headers });
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    const { diagnostics } = await response.json();
+    expect(diagnostics).toMatchObject({
+        lastAutomaticOutcome: "empty", spotifyErrors: 9, disk: { missing: 0, empty: 0, unreferenced: 2 },
+    });
+    expect(diagnostics.disk.unreferencedFiles).toHaveLength(2);
+    expect(diagnostics.disk.unreferencedFiles).toEqual(expect.arrayContaining(extras.map(filename => ({
+        filename, bytes: 5, modifiedAt: statSync(join(audio, filename)).mtime.toISOString(),
+    }))));
+    const episodes = await (await request("/api/episodes", { headers })).json();
+    const errors = episodes.filter((ep: { spotifyReviewId?: string }) => ep.spotifyReviewId);
+    expect(errors).toHaveLength(9);
+    expect(readFileSync(join(dir, "state.json"), "utf8")).toBe(before);
+    expect(scan).toHaveBeenCalledOnce();
+    expect(list).toHaveBeenCalledOnce();
+    expect((await review("0", "stale")).status).toBe(409);
+    expect((await review("0", episodes.find((ep: typeof episode) => ep.bookmarkId === "2").spotifyReviewId)).status).toBe(409);
+    for (const [i, ep] of errors.entries()) {
+        expect((await review(ep.bookmarkId, ep.spotifyReviewId)).status).toBe(204);
+        expect(monitor.snapshot().diagnostics.spotifyErrors).toBe(8 - i);
+    }
+    expect(scan).toHaveBeenCalledOnce();
+    expect((await review("0", errors[0].spotifyReviewId)).status).toBe(409);
+    const saved = new StateManager(dir).readLibrary()!;
+    expect(saved.processedBookmarks["1"].spotify).toMatchObject({
+        error: "private failure", episodeId: "remote", errorHandledAt: now,
+    });
+    expect(saved.health?.providers?.spotify?.failed).toBe(true);
+    const summary = async () => (await request("/health")).json();
+    expect(await summary()).toMatchObject({ status: "degraded", imports: { status: "degraded" }, storage: { status: "degraded" } });
+    for (const name of extras) {
+        expect(readFileSync(join(audio, name), "utf8")).toBe("spare");
+        rmSync(join(audio, name));
+    }
+    await monitor.refresh();
+    expect(await summary()).toMatchObject({ status: "degraded", storage: { status: "ok" } });
+    state.recordProviderCalls({ spotify: { failed: false, lastSuccess: later } });
+    await monitor.refresh();
+    expect(await summary()).toMatchObject({ status: "ok" });
+});
+
 it("counts files without changing them, following symlinks or reporting false missing files on truncation", async () => {
     const audio = join(dir, "audio");
     mkdirSync(audio);
@@ -283,6 +362,10 @@ it("counts files without changing them, following symlinks or reporting false mi
         missing: 2, empty: 1, unreferenced: 1, libraryBytes: 5, truncated: false, freeBytes: expect.any(Number),
     });
     expect(await inspectStorage(dir, names, 2)).toMatchObject({ truncated: true, missing: null });
+    const partial = await inspectStorage(dir, new Set(), 4);
+    expect(partial).toMatchObject({ truncated: true, missing: null });
+    expect(partial.unreferencedFiles.length).toBeGreaterThan(0);
+    expect(partial.unreferencedFiles).toHaveLength(partial.unreferenced!);
     expect(readdirSync(audio)).toEqual(files);
     expect(readFileSync(join(audio, "saved.mp3"), "utf8")).toBe("audio");
 });

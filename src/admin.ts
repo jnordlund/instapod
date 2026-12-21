@@ -7,7 +7,7 @@ import type { AppConfig, ImportRequest } from "./types.js";
 import { isAudioFilename, sendAudio } from "./audio.js";
 import { HealthMonitor } from "./health.js";
 import type { ImportRunner } from "./scheduler.js";
-import { StateManager, isRetryable } from "./state.js";
+import { StateManager, isRetryable, spotifyReviewId } from "./state.js";
 import { RegenerationError, RegenerationManager } from "./regeneration.js";
 import { SpotifyRetryError, SpotifyRetryManager, spotifyRetryIssue } from "./spotify-retry.js";
 import { getSpotifyCapacity } from "./spotify-capacity.js";
@@ -59,7 +59,7 @@ export function createAdminRouter(
 ): Router {
   const router = Router();
   const audioDir = resolve(getConfig().data_dir, "audio");
-  const spotifyRetries = new SpotifyRetryManager(getConfig, state);
+  const spotifyRetries = new SpotifyRetryManager(getConfig, state, () => health.spotifyChanged());
   const regeneration = new RegenerationManager(getConfig, state);
 
   router.use("/admin", (req, res, next) => {
@@ -98,8 +98,8 @@ export function createAdminRouter(
 
   registerAdminUi(router);
 
-  router.get("/api/health", (_req, res) => {
-    const { summary, diagnostics } = health.snapshot();
+  router.get("/api/health", (req, res) => {
+    const { summary, diagnostics } = health.snapshot(req.query.include === "audio");
     res.set("Cache-Control", "private, no-store").json({ ...summary, diagnostics });
   });
 
@@ -319,6 +319,7 @@ export function createAdminRouter(
     res.json(episodes.map(episode => ({
       ...episode,
       regeneration: regeneration.getJob(episode.bookmarkId),
+      spotifyReviewId: spotifyReviewId(episode),
       spotifyRetry: spotifyRetries.getJob(episode.bookmarkId) ??
         (episode.spotify?.uploading ? { status: "running", mode: "upload" } : undefined),
       spotifyRetryIssue: episode.spotify?.error || episode.spotify?.awaitingApproval ? spotifyRetryIssue(getConfig()) : undefined,
@@ -345,6 +346,22 @@ export function createAdminRouter(
     } catch (error) {
       if (error instanceof RegenerationError) return res.status(error.statusCode).json({ error: error.message });
       res.status(500).json({ error: "Could not start narration." });
+    }
+  });
+
+  router.post("/api/episodes/:id/spotify/handle", (req, res) => {
+    const id = req.params.id;
+    if (spotifyRetries.getJob(id) || regeneration.isBusy(id)) {
+      return res.status(409).json({ error: "Wait for the episode job to finish." });
+    }
+    try {
+      if (typeof req.body?.reviewId !== "string" || !state.handleSpotifyError(id, req.body.reviewId)) {
+        return res.status(409).json({ error: "The Spotify error changed. Review the current episode." });
+      }
+      health.spotifyChanged();
+      res.sendStatus(204);
+    } catch {
+      res.status(500).json({ error: "Could not save the Spotify review." });
     }
   });
 

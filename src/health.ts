@@ -3,7 +3,7 @@ import { inspectStorage, type StorageReport } from "./health-storage.js";
 import { getRunnableConfigIssues } from "./onboarding.js";
 import { providerNames } from "./provider-calls.js";
 import type { ImportRunner } from "./scheduler.js";
-import type { StateManager } from "./state.js";
+import { spotifyReviewId, type StateManager } from "./state.js";
 import type { AppConfig, AppState, HealthHistory } from "./types.js";
 import { workCounts } from "./work-queue.js";
 
@@ -36,7 +36,7 @@ function summarizeLibrary(state?: AppState) {
             if (published && (!lastEpisodeCreated || published > lastEpisodeCreated)) lastEpisodeCreated = published;
         }
     }
-    const spotifyErrors = episodes.filter(ep => ep.spotify?.error && !ep.spotify.removedAt).length;
+    const spotifyErrors = episodes.filter(spotifyReviewId).length;
     return {
         filenames, history, waiting, paused, lastEpisodeCreated, spotifyErrors,
         suspended: new Set(state?.providerPauses?.map(item => item.service)),
@@ -94,6 +94,13 @@ export class HealthMonitor {
         }
     }
 
+    // A Spotify update changes the library index but never the local audio.
+    spotifyChanged() {
+        const previous = this.storageBlocked;
+        this.readState();
+        if (previous !== this.storageBlocked) this.onStorageChange?.();
+    }
+
     get recoveryMode() {
         return this.recoveryRequired || (this.library.missingIndex && !!this.disk?.unreferenced);
     }
@@ -130,7 +137,7 @@ export class HealthMonitor {
     }
 
     // No disk access, cron parsing or external calls on either request path.
-    snapshot() {
+    snapshot(includeAudio = false) {
         const { episodeCount, lastRun, history, lastEpisodeCreated, waiting, paused, spotifyErrors } = this.library;
         const { enabled, nextRun, missed } = this.imports.schedule;
         const providers = providerNames.map(name => {
@@ -174,7 +181,8 @@ export class HealthMonitor {
             diagnostics: {
                 refreshedAt: this.refreshedAt, providers, backup, missed, recoveryMode, lastAutomaticOutcome: outcome ?? null,
                 configurationProblems: this.problems, spotifyErrors: this.spotifyEnabled ? spotifyErrors : 0,
-                disk, lowDisk, jobs: workCounts(),
+                disk: disk && { ...disk, unreferencedFiles: includeAudio ? disk.unreferencedFiles : undefined },
+                lowDisk, jobs: workCounts(),
                 process: { cpuPercent: this.cpuPercent, memoryBytes: process.memoryUsage.rss() },
             },
         };

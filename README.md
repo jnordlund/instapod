@@ -156,6 +156,13 @@ The most severe active condition determines the summary.
 - `imports.consecutiveFailures` counts failed or partial automatic runs since the last completed automatic run. Checks that only encounter waiting or paused articles leave the streak unchanged. Manual interventions can resolve an active warning without changing the historical streak. Waiting includes articles eligible for their next retry. Paused articles require an explicit retry. The history survives restarts and the 25-run display limit.
 - A run is missed if cron reports a missed tick, another job occupies the queue at the scheduled time, or the expected start is over 60 seconds late. The next accepted tick clears the warning. Stopping the scheduler clears its live timing state and returns `enabled: false` and `nextRun: null`. A disabled schedule alone raises no alert.
 
+### Review warnings in System health
+
+- **Unreferenced MP3s** lists filenames, exact sizes and local modification times from the last storage check. A partial scan may omit files. Wait for any active jobs to finish and check again after a complete scan. Compare the filename and byte count with an earlier backup’s `manifest.json` and listen to the recording. Keep a separate copy before moving anything. A new library backup only copies referenced audio. Opening the list never changes files.
+- **Review episodes** on a Spotify warning opens **Episodes → Open errors**. Expand a status to see the saved error and whether Instapod has a remote ID. With an ID, **Retry status check** only checks the existing upload. Without an ID, check the show for duplicates before confirming **Retry upload**. Any required replacement approval still applies.
+- **Mark as handled** records the review time and retains the error under **Episodes → Handled**. This removes that occurrence from monitoring without contacting Spotify. A later failure alerts again, even with identical text. A rejected stale review means the episode changed. Check its current status before trying again.
+- **Check Spotify connection** opens **Configuration → Spotify Upload**. The last failed service call is tracked separately. Handling an episode leaves service and storage warnings active. A successful Spotify upload or status retry can clear the service warning. Check `/health` again after resolving all active warnings.
+
 ### Interpreting diagnostics
 
 Provider observations come from imports, successful service checks, narration changes and Spotify upload or status retries. Translation means the configured OpenAI-compatible translation service. TTS covers the selected narration provider. Cached or skipped translations do not count as calls. A new success clears the service error. A failed operation retains the previous success time. Check Configuration and the affected articles or episodes before retrying.
@@ -414,6 +421,7 @@ The matching environment variables are `SPOTIFY_UPLOAD_EPISODE_LIMIT` and `SPOTI
 | `GET` | `/healthz` | Public process liveness |
 | `GET` | `/health` | Public [operational summary](#monitoring-instapod) |
 | `GET` | `/api/health` | Authenticated summary and detailed diagnostics |
+| `GET` | `/api/health?include=audio` | Include cached private file details under `diagnostics.disk.unreferencedFiles` |
 | `GET` | `/api/onboarding/status` | Current setup readiness, blockers, and step status |
 | `POST` | `/api/onboarding/test/instapaper` | Test Instapaper credentials from the setup form |
 | `POST` | `/api/onboarding/test/translation` | Test translation API settings from the setup form |
@@ -422,6 +430,7 @@ The matching environment variables are `SPOTIFY_UPLOAD_EPISODE_LIMIT` and `SPOTI
 | `POST` | `/api/spotify/update` | Update the installed CLI |
 | `GET` | `/api/spotify/capacity` | Check the target show count, chosen limit and oldest eligible upload when full |
 | `POST` | `/api/episodes/:id/spotify/retry` | Retry an upload or status check, or approve a pending replacement |
+| `POST` | `/api/episodes/:id/spotify/handle` | Send the episode’s current `spotifyReviewId` as `reviewId` to acknowledge one saved error |
 | `POST` | `/api/spotify/auth/start` | Start headless Spotify auth |
 | `POST` | `/api/spotify/auth/complete` | Complete headless Spotify auth |
 

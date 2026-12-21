@@ -621,6 +621,7 @@ header h1 {
 .episode-uploaded svg { color: var(--success); stroke-width: 2.4; }
 .episode-grid .episode-progress { color: var(--accent-text); }
 .episode-grid .episode-review { color: var(--warning); }
+.episode-grid .episode-handled { color: var(--muted); }
 .episode-review svg:last-child { width: 13px; }
 .episode-review[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
 .episode-panel:not([hidden]), .episode-playback:not([hidden]) {
