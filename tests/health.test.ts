@@ -1,5 +1,8 @@
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+    linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync,
+    utimesSync, writeFileSync,
+} from "node:fs";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -315,6 +318,7 @@ it("reviews private cached audio and nine saved errors independently of the serv
     expect(diagnostics.disk.unreferencedFiles).toHaveLength(2);
     expect(diagnostics.disk.unreferencedFiles).toEqual(expect.arrayContaining(extras.map(filename => ({
         filename, bytes: 5, modifiedAt: statSync(join(audio, filename)).mtime.toISOString(),
+        reviewId: expect.stringMatching(/^[a-f0-9]{64}$/),
     }))));
     const episodes = await (await request("/api/episodes", { headers })).json();
     const errors = episodes.filter((ep: { spotifyReviewId?: string }) => ep.spotifyReviewId);
@@ -346,6 +350,147 @@ it("reviews private cached audio and nine saved errors independently of the serv
     state.recordProviderCalls({ spotify: { failed: false, lastSuccess: later } });
     await monitor.refresh();
     expect(await summary()).toMatchObject({ status: "ok" });
+});
+
+async function audioFixture() {
+    const audio = join(dir, "audio");
+    const filename = "spare <song> å.MP3";
+    const path = join(audio, filename);
+    mkdirSync(audio);
+    state.addProcessed(episode);
+    writeFileSync(join(audio, episode.filename), "episode");
+    writeFileSync(path, "recording");
+    config.spotify_upload!.enabled = true;
+    monitor.configure(config);
+    state.recordProviderCalls({ spotify: { failed: true } });
+    scan.mockImplementation(inspectStorage);
+    await monitor.refresh();
+    const request = await start();
+    const login = await request("/api/admin/login", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: "test-password" }),
+    });
+    const headers = { cookie: login.headers.get("set-cookie")!.split(";")[0], "content-type": "application/json" };
+    const details = async () => (await (await request("/api/health?include=audio", { headers })).json()).diagnostics;
+    const [file] = (await details()).disk.unreferencedFiles;
+    const url = "/api/unreferenced-audio/" + file.reviewId;
+    const remove = (target = url) => request(target, { method: "DELETE", headers, body: '{"confirm":true}' });
+    return { request, headers, url, details, remove, path, filename, audio };
+}
+
+it("protects MP3 previews and deletion, supports seeking and keeps unreferenced files off the feed", async () => {
+    const { request, headers, url, filename } = await audioFixture();
+    for (const method of ["GET", "HEAD", "DELETE"]) {
+        expect((await request(url, { method })).status).toBe(401);
+        config.admin!.allowed_cidrs = ["192.0.2.0/24"];
+        expect((await request(url, { headers, method })).status).toBe(403);
+        config.admin!.allowed_cidrs = [];
+    }
+    expect((await request("/private-token-is-secret/audio/" + encodeURIComponent(filename))).status).toBe(404);
+    const head = await request(url, { method: "HEAD", headers });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("content-type")).toContain("audio/mpeg");
+    expect(head.headers.get("cache-control")).toBe("private, no-store");
+    expect(head.headers.get("accept-ranges")).toBe("bytes");
+    expect(head.headers.get("content-length")).toBe("9");
+    const partial = await request(url, { headers: { ...headers, range: "bytes=1-3" } });
+    expect(partial.status).toBe(206);
+    expect(partial.headers.get("content-range")).toBe("bytes 1-3/9");
+    expect(await partial.text()).toBe("eco");
+    expect((await request(url, { headers: { ...headers, range: "bytes=100-" } })).status).toBe(416);
+    expect(await (await request(url, { headers })).text()).toBe("recording");
+    expect(scan).toHaveBeenCalledTimes(1);
+});
+
+it("requires confirmation and only deletes the selected recording, refreshing counts without clearing Spotify errors", async () => {
+    const { request, headers, url, details, remove, audio } = await audioFixture();
+    const index = join(dir, "state.json");
+    const before = readFileSync(index, "utf8");
+    writeFileSync(join(audio, "another.mp3"), "unrelated");
+    await monitor.refresh();
+    expect((await details()).disk.unreferenced).toBe(2);
+    expect((await request(url, { method: "DELETE", headers, body: '{"confirm":"true"}' })).status).toBe(400);
+    for (const name of ["../state.json", episode.filename, "another.mp3"]) {
+        expect((await remove("/api/unreferenced-audio/" + encodeURIComponent(name))).status).toBe(409);
+    }
+    expect((await remove()).status).toBe(204);
+    const result = await details();
+    expect(result.disk.unreferenced).toBe(1);
+    expect(result.disk.unreferencedFiles).toMatchObject([{ filename: "another.mp3" }]);
+    expect(result.providers).toContainEqual(expect.objectContaining({ name: "spotify", status: "error" }));
+    expect((await remove()).status).toBe(409);
+    expect(readFileSync(index, "utf8")).toBe(before);
+    expect(readdirSync(audio).sort()).toEqual(["another.mp3", episode.filename]);
+    expect(readFileSync(join(audio, episode.filename), "utf8")).toBe("episode");
+    expect(readFileSync(join(audio, "another.mp3"), "utf8")).toBe("unrelated");
+});
+
+it("can explicitly remove an empty orphan and refreshes the last warning without removing the audio folder", async () => {
+    const { request, headers, remove, path, details, audio } = await audioFixture();
+    writeFileSync(path, "");
+    await monitor.refresh();
+    const [file] = (await details()).disk.unreferencedFiles;
+    const url = "/api/unreferenced-audio/" + file.reviewId;
+    expect((await request(url, { headers })).status).toBe(409);
+    expect((await remove(url)).status).toBe(204);
+    expect((await details()).disk).toMatchObject({ unreferenced: 0, unreferencedFiles: [], empty: 0 });
+    expect(readdirSync(audio)).toEqual([episode.filename]);
+});
+
+it.each(["replaced", "modified", "linked", "symlink", "linked directory", "referenced", "missing index", "corrupt index", "restore"])(
+    "refuses stale previews and deletions after a change since the scan (%s)", async change => {
+        const { request, headers, url, remove, path, filename, audio } = await audioFixture();
+        const saved = join(dir, "saved.mp3");
+        const index = join(dir, "state.json");
+        if (change === "replaced") {
+            const { mtime } = statSync(path);
+            renameSync(path, saved);
+            writeFileSync(path, "different");
+            utimesSync(path, mtime, mtime);
+        } else if (change === "modified") {
+            writeFileSync(path, "new contents");
+        } else if (change === "linked") {
+            linkSync(path, saved);
+            await monitor.refresh();
+        } else if (change === "symlink") {
+            rmSync(path);
+            symlinkSync(join(audio, episode.filename), path);
+        } else if (change === "linked directory") {
+            renameSync(audio, join(dir, "original"));
+            symlinkSync(join(dir, "original"), audio);
+        } else if (change === "restore") {
+            writeFileSync(state.journalPath, '{"phase":"review"}');
+        } else if (change === "referenced") {
+            state.addProcessed({ ...episode, filename, bookmarkId: "new" });
+        } else if (change === "missing index") {
+            rmSync(index);
+        } else {
+            writeFileSync(index, "{");
+        }
+        const before = readFileSync(path, "utf8");
+        for (const res of [await request(url, { headers }), await remove()]) {
+            expect(res.status).toBe(409);
+            expect(await res.text()).not.toContain(dir);
+        }
+        expect(readFileSync(path, "utf8")).toBe(before);
+    },
+);
+
+it("blocks deletion during queued work, partial scans and storage problems", async () => {
+    const { remove, path } = await audioFixture();
+    let release!: () => void;
+    const busy = enqueueWork(() => new Promise<void>(resolve => { release = resolve; }));
+    try {
+        expect((await remove()).status).toBe(409);
+    } finally {
+        release();
+        await busy;
+    }
+    for (const flags of [{ truncated: true, missing: null }, { writable: false }]) {
+        scan.mockImplementationOnce(async (dir, refs) => ({ ...await inspectStorage(dir, refs), ...flags }));
+        await monitor.refresh();
+        expect((await remove()).status).toBe(409);
+    }
+    expect(readFileSync(path, "utf8")).toBe("recording");
 });
 
 it("counts files without changing them, following symlinks or reporting false missing files on truncation", async () => {

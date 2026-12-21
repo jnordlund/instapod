@@ -80,9 +80,9 @@
       <details id="unreferencedAudio" hidden>
         <summary id="audioSummary">Unreferenced MP3s</summary>
         <p id="audioRecovery" class="history-stats" hidden>The library index needs review. These files may belong to existing episodes. Keep all files in place until recovery is complete.</p>
-        <p id="audioGuidance" class="history-stats">These files are in the audio folder but have no matching library entry.
-          Compare each name and size with an earlier backup’s manifest and check the recording.
-          Keep a separate copy before moving anything. New library backups only include referenced audio.</p>
+        <p id="audioGuidance" class="history-stats">These recordings have no library entry. Listen first and compare the file with an earlier backup.
+          Keep a separate copy of anything you need. New library backups skip these files.</p>
+        <p id="audioBlocker" class="history-stats" role="status" hidden></p>
         <ul id="audioFiles"></ul>
       </details>
       <details>
@@ -713,6 +713,15 @@
     </div>
   </form>
 </dialog>
+<dialog id="audioDeleteDialog" aria-labelledby="audioDeleteHeading" aria-describedby="audioDeleteName audioDeleteWarning">
+  <h2 id="audioDeleteHeading">Delete this MP3?</h2>
+  <p><bdi id="audioDeleteName"></bdi></p>
+  <div class="form-help" id="audioDeleteWarning">Library backups skip unreferenced files. You have 10 seconds to undo before this file is permanently deleted.</div>
+  <form method="dialog">
+    <button class="btn btn-ghost" value="cancel" autofocus>Cancel</button>
+    <button class="btn btn-danger" value="delete">Delete MP3</button>
+  </form>
+</dialog>
 <dialog id="spotifyReview" aria-labelledby="spotifyReviewHeading" aria-describedby="spotifyReviewText">
   <h2 id="spotifyReviewHeading">Delete an episode from Spotify?</h2>
   <p id="spotifyReviewText"></p>
@@ -727,6 +736,7 @@
 <script>const ADMIN_DEFAULTS = {{adminDefaults}};</script>
 <script src="/admin/assets/admin.js"></script>
 <script src="/admin/assets/imports.js"></script>
+<script src="/admin/assets/audio-review.js"></script>
 <script src="/admin/assets/health.js"></script>
 <script src="/admin/assets/recovery.js"></script>
 </body>

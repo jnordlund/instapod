@@ -19,6 +19,7 @@ function switchTab(name) {
   document.querySelectorAll('.tab-content').forEach(tc => {
     tc.classList.toggle('active', tc.id === 'tab-' + name);
   });
+  if (name !== 'imports' && typeof closeAudioReview === 'function') closeAudioReview();
   if (name === 'logs') {
     loadLogs(true);
   }
@@ -194,7 +195,7 @@ function updateRunControls() {
     : importStatus === 'queued' ? 'Queued…'
     : importStatus === 'running' ? 'Running…' : '▶ Run Now';
   document.querySelectorAll('#tab-imports button').forEach(button => {
-    if (!button.dataset.navigation) {
+    if (!button.dataset.navigation && !button.dataset.audioReview) {
       button.disabled = !canRun || button.dataset.checking === 'true' || Number(button.dataset.retryAt) > Date.now();
     }
   });

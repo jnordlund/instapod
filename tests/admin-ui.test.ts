@@ -71,7 +71,7 @@ describe("admin UI", () => {
         expect(html).toContain('id="providerPanel"');
         expect(html).toContain('id="healthPanel"');
         expect(html).toContain('/admin/assets/health.js');
-        for (const path of [cssPath, scriptPath, "/admin/assets/imports.js", "/admin/assets/imports.css", "/admin/assets/health.js", "/admin/assets/recovery.js"]) {
+        for (const path of [cssPath, scriptPath, "/admin/assets/imports.js", "/admin/assets/imports.css", "/admin/assets/health.js", "/admin/assets/audio-review.js", "/admin/assets/recovery.js"]) {
             expect((await fetch(base + path)).status).toBe(401);
         }
         const template = await fetch(base + "/admin/assets/index.html", { headers: { Cookie: cookie } });
@@ -91,10 +91,14 @@ describe("admin UI", () => {
         });
         const history = await get("/admin/assets/imports.js", /javascript/);
         await get("/admin/assets/imports.css", /^text\/css/);
+        const audioReview = await get("/admin/assets/audio-review.js", /javascript/);
+        expect(html).toContain('id="audioDeleteDialog"');
+        expect(html.indexOf("/admin/assets/audio-review.js")).toBeGreaterThan(0);
+        expect(html.indexOf("/admin/assets/audio-review.js")).toBeLessThan(html.indexOf("/admin/assets/health.js"));
         const health = await get("/admin/assets/health.js", /javascript/);
         const recovery = await get("/admin/assets/recovery.js", /javascript/);
         expect(html).toContain('id="recoveryPanel"');
-        expect(() => new Script([bootstrap, js, history, health, recovery].join("\n"))).not.toThrow();
+        expect(() => new Script([bootstrap, js, history, audioReview, health, recovery].join("\n"))).not.toThrow();
         expect(js).toContain("saveEpisodeTitle");
         expect(js).not.toContain('value="${escapeHtml(ep.title)}"');
     });

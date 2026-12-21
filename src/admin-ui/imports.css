@@ -64,7 +64,14 @@
 #healthPanel details { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 12px; }
 #healthDetails { margin-bottom: 0; }
 #audioFiles { margin-top: 10px; max-height: 22rem; overflow: auto; }
-#audioFiles li { display: flex; flex-wrap: wrap; gap: 3px 16px; justify-content: space-between; padding: 8px 0; }
+#audioFiles li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0; }
+#audioFiles .audio-info { flex: 1 1 20rem; min-width: 0; }
+#audioFiles .audio-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+#audioFiles .audio-delete { color: var(--danger-text); }
+#audioFiles .audio-message, #audioBlocker { color: var(--warning); }
+#audioFiles .audio-message:empty, #audioFiles [hidden] { display: none; }
+#audioFiles audio { flex-basis: 100%; min-width: 0; width: 100%; height: 40px; }
+#audioFiles .audio-info > * { display: block; }
 #audioFiles li + li { border-top: 1px solid var(--border); }
 #audioFiles bdi { font-weight: 500; white-space: pre-wrap; }
 #audioFiles span { color: var(--text2); font-variant-numeric: tabular-nums; }

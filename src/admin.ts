@@ -27,6 +27,7 @@ import { synthesize } from "./tts.js";
 import { getTtsConfigIssues, resolveTtsConfig } from "./tts-config.js";
 import { listTtsModels } from "./tts-catalog.js";
 import { registerRecovery } from "./recovery-admin.js";
+import { registerUnreferencedAudio } from "./unreferenced-audio.js";
 import { registerProviderChecks } from "./provider-admin.js";
 import { registerAdminUi } from "./admin-ui.js";
 import {
@@ -105,6 +106,7 @@ export function createAdminRouter(
 
   // The health monitor stops or resumes the scheduler on storage transitions.
   registerRecovery(router, state, () => health.libraryChanged());
+  registerUnreferencedAudio(router, state, health);
   router.use(["/api/trigger", "/api/imports", "/api/deleted", "/api/episodes", "/api/spotify/capacity", "/api/providers"], (req, res, next) => {
     if (health.storageBlocked && req.method === "POST") {
       return res.status(409).json({ error: "Check storage in Imports before continuing." });

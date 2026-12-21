@@ -14,40 +14,6 @@ function healthMetrics(id, metrics) {
   }));
 }
 
-const audioReview = document.getElementById('unreferencedAudio');
-const audioFiles = document.getElementById('audioFiles');
-let audioUpdatedAt;
-audioReview.addEventListener('toggle', () => {
-  audioUpdatedAt = undefined;
-  if (audioReview.open) {
-    audioFiles.textContent = 'Loading files…';
-    loadHealth();
-  } else {
-    audioFiles.replaceChildren();
-  }
-});
-
-function renderAudioReview({ disk, recoveryMode, refreshedAt }) {
-  audioReview.hidden = !disk?.unreferenced;
-  if (audioReview.hidden) {
-    audioReview.open = false;
-    return;
-  }
-  document.getElementById('audioSummary').textContent = (recoveryMode ? 'MP3s to verify (' : 'Unreferenced MP3s (') + disk.unreferenced +
-    (disk.truncated ? ' found, partial scan)' : ')');
-  document.getElementById('audioRecovery').hidden = !recoveryMode;
-  document.getElementById('audioGuidance').hidden = recoveryMode;
-  if (!audioReview.open || !disk.unreferencedFiles || audioUpdatedAt === refreshedAt) return;
-  const rows = disk.unreferencedFiles.map(file => {
-    const row = historyElement('li');
-    row.append(historyElement('bdi', file.filename),
-      historyElement('span', file.bytes.toLocaleString() + ' bytes · Modified ' + formatLogTimestamp(file.modifiedAt)));
-    return row;
-  });
-  audioFiles.replaceChildren(...rows);
-  audioUpdatedAt = refreshedAt;
-}
-
 function reviewSpotifyErrors() {
   switchTab('episodes');
   episodeSearch.value = '';
@@ -148,8 +114,7 @@ async function loadHealth() {
     if (version === healthVersion) renderHealth(data);
   } catch (error) {
     if (version !== healthVersion || error.message === 'auth') return;
-    audioUpdatedAt = undefined;
-    if (audioReview.open) audioFiles.textContent = 'Could not refresh files. Retrying…';
+    if (audioReview.open) clearAudioReview('Could not refresh files. Retrying…');
     const badge = document.getElementById('statusBadge');
     badge.textContent = 'Health unknown';
     badge.className = 'badge warning';

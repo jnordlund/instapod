@@ -158,7 +158,9 @@ The most severe active condition determines the summary.
 
 ### Review warnings in System health
 
-- **Unreferenced MP3s** lists filenames, exact sizes and local modification times from the last storage check. A partial scan may omit files. Wait for any active jobs to finish and check again after a complete scan. Compare the filename and byte count with an earlier backup’s `manifest.json` and listen to the recording. Keep a separate copy before moving anything. A new library backup only copies referenced audio. Opening the list never changes files.
+- **Unreferenced MP3s** lists recordings with no matching library entry. A partial scan may omit files. In **Imports → System health**, expand the list and choose **Preview** to listen, seek or stop. Compare the filename and byte count with an earlier backup’s `manifest.json`. **Keep a separate copy of anything you need. New library backups skip these files.**
+- To remove one recording, choose **Delete**, check the filename and confirm **Delete MP3**. Choose **Undo** within ten seconds to keep it. Closing the list or leaving Imports during the countdown also cancels deletion. After the countdown the browser requests permanent deletion. There is no automatic cleanup.
+- Instapod rechecks the recording and library before deleting. It refuses changed, replaced, linked or newly referenced files. Wait for a complete storage check, writable storage, recovery to finish and all jobs to stop. Removing an unreferenced MP3 leaves the library, RSS feed, existing backups and Spotify unchanged.
 - **Review episodes** on a Spotify warning opens **Episodes → Open errors**. Expand a status to see the saved error and whether Instapod has a remote ID. With an ID, **Retry status check** only checks the existing upload. Without an ID, check the show for duplicates before confirming **Retry upload**. Any required replacement approval still applies.
 - **Mark as handled** records the review time and retains the error under **Episodes → Handled**. This removes that occurrence from monitoring without contacting Spotify. A later failure alerts again, even with identical text. A rejected stale review means the episode changed. Check its current status before trying again.
 - **Check Spotify connection** opens **Configuration → Spotify Upload**. The last failed service call is tracked separately. Handling an episode leaves service and storage warnings active. A successful Spotify upload or status retry can clear the service warning. Check `/health` again after resolving all active warnings.
@@ -421,7 +423,9 @@ The matching environment variables are `SPOTIFY_UPLOAD_EPISODE_LIMIT` and `SPOTI
 | `GET` | `/healthz` | Public process liveness |
 | `GET` | `/health` | Public [operational summary](#monitoring-instapod) |
 | `GET` | `/api/health` | Authenticated summary and detailed diagnostics |
-| `GET` | `/api/health?include=audio` | Include cached private file details under `diagnostics.disk.unreferencedFiles` |
+| `GET` | `/api/health?include=audio` | Include private file details and review IDs from the last scan in `diagnostics.disk.unreferencedFiles` |
+| `GET`, `HEAD` | `/api/unreferenced-audio/:reviewId` | Preview a single recording. Supports a single byte range. |
+| `DELETE` | `/api/unreferenced-audio/:reviewId` | Send `{"confirm":true}` to permanently remove one verified file immediately. The admin UI waits ten seconds before sending this request. |
 | `GET` | `/api/onboarding/status` | Current setup readiness, blockers, and step status |
 | `POST` | `/api/onboarding/test/instapaper` | Test Instapaper credentials from the setup form |
 | `POST` | `/api/onboarding/test/translation` | Test translation API settings from the setup form |

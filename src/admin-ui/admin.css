@@ -251,11 +251,11 @@ header h1 {
 .spotify-switch input:checked { background: var(--accent); }
 .spotify-switch input:checked::before { transform: translateX(15px); }
 .spotify-switch input:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-:is(#spotifyReview, #regenerateDialog) { margin: auto; width: min(440px, 92vw); padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); overflow-wrap: anywhere; box-shadow: var(--shadow-pop); }
-:is(#spotifyReview, #regenerateDialog)::backdrop { background: var(--backdrop); }
-:is(#spotifyReview, #regenerateDialog) h2 { font-size: 1.08rem; font-weight: 600; }
-:is(#spotifyReview, #regenerateDialog) p { margin: 12px 0; font-size: 0.9rem; }
-#spotifyReview form, .regenerate-actions { margin-top: 20px; display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+:is(#spotifyReview, #regenerateDialog, #audioDeleteDialog) { margin: auto; width: min(440px, 92vw); padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); overflow-wrap: anywhere; box-shadow: var(--shadow-pop); }
+:is(#spotifyReview, #regenerateDialog, #audioDeleteDialog)::backdrop { background: var(--backdrop); }
+:is(#spotifyReview, #regenerateDialog, #audioDeleteDialog) h2 { font-size: 1.08rem; font-weight: 600; }
+:is(#spotifyReview, #regenerateDialog, #audioDeleteDialog) p { margin: 12px 0; font-size: 0.9rem; }
+:is(#spotifyReview, #audioDeleteDialog) form, .regenerate-actions { margin-top: 20px; display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
 #regenerateNotice { color: var(--text2); }
 @media (max-width: 600px) {
   .spotify-limit { grid-template-columns: 1fr; }

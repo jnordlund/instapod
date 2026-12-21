@@ -1,4 +1,5 @@
-import { constants } from "node:fs";
+import { createHash } from "node:crypto";
+import { constants, type Stats } from "node:fs";
 import { access, lstat, opendir, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -9,9 +10,17 @@ export interface StorageReport {
     missing: number | null;
     empty: number | null;
     unreferenced: number | null;
-    unreferencedFiles: { filename: string; bytes: number; modifiedAt: string }[];
+    unreferencedFiles: { filename: string; bytes: number; modifiedAt: string; reviewId: string }[];
     writable: boolean;
     truncated: boolean;
+}
+
+// Bind a selection to the file seen during the scan. Reading it does not change
+// the ID, while replacing it or changing its content invalidates the selection.
+export function audioReviewId(filename: string, file: Stats): string {
+    return createHash("sha256").update(JSON.stringify([
+        filename, file.dev, file.ino, file.size, file.mtimeMs, file.ctimeMs,
+    ])).digest("hex");
 }
 
 // Stream a bounded number of entries. Never follow a filename supplied by the library.
@@ -43,7 +52,10 @@ export async function inspectStorage(dataDir: string, referenced: Set<string>, l
             found++;
             libraryBytes += file.size;
         } else {
-            unreferencedFiles.push({ filename: entry.name, bytes: file.size, modifiedAt: file.mtime.toISOString() });
+            unreferencedFiles.push({
+                filename: entry.name, bytes: file.size, modifiedAt: file.mtime.toISOString(),
+                reviewId: audioReviewId(entry.name, file),
+            });
         }
     }
     return {
