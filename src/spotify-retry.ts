@@ -29,7 +29,8 @@ export function spotifyRetryIssue(config: AppConfig): string | undefined {
 export class SpotifyRetryManager {
     private readonly jobs = new Map<string, SpotifyRetryJob>();
 
-    constructor(private readonly getConfig: () => AppConfig, private readonly state: StateManager) {}
+    constructor(private readonly getConfig: () => AppConfig, private readonly state: StateManager,
+        private readonly onFinished?: () => void) {}
 
     getJob(id: string): SpotifyRetryJob | undefined { return this.jobs.get(id); }
 
@@ -67,8 +68,10 @@ export class SpotifyRetryManager {
                 if (mode === "status" && !(current.spotify?.episodeId || current.spotify?.episodeUri)) return;
                 this.validate(config, current, mode);
                 if (mode === "upload") this.state.updateSpotify(id, { uploading: true });
+                // Review metadata belongs to the previous attempt only.
+                const { errorId, errorHandledAt, ...previous } = current.spotify!;
                 const spotify = mode === "status"
-                    ? await checkSpotifyEpisodeStatus(config, current.spotify!)
+                    ? await checkSpotifyEpisodeStatus(config, previous)
                     : await uploadSavedEpisode(config, this.state, id, {
                         filePath: this.audioPath(config, current), title: current.title, source: current.source,
                     }, approval);
@@ -85,6 +88,7 @@ export class SpotifyRetryManager {
                 addLog("error", `Spotify ${mode} retry for ${id}: ${message}`, "spotify");
             } finally {
                 this.jobs.delete(id);
+                this.onFinished?.();
             }
         }).catch(err => {
             this.jobs.delete(id);

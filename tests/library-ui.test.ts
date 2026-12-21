@@ -86,6 +86,23 @@ describe("episode library", () => {
         }
     });
 
+    it("filters only open Spotify errors and keeps reviewed errors available with the correct retry action", () => {
+        const { ui } = library();
+        const failed = { ...episode, spotify: { error: "<private>" }, spotifyReviewId: "attempt" };
+        const known = { ...failed, spotify: { ...failed.spotify, episodeUri: "spotify:episode:test" } };
+        const handled = { ...known, spotifyReviewId: undefined, spotify: { ...known.spotify, errorHandledAt: episode.pubDate } };
+        expect([episode, failed, known, handled].filter(ep => ui.matchesEpisode(ep, "", "errors"))).toEqual([failed, known]);
+        expect(ui.matchesEpisode(handled, "", "handled")).toBe(true);
+        expect(ui.renderEpisode(failed)).toContain("No Spotify ID saved");
+        expect(ui.renderEpisode(failed)).toContain("Retry upload");
+        expect(ui.renderEpisode(known)).toContain("Mark as handled");
+        expect(ui.renderEpisode(known)).toContain("Spotify ID saved");
+        expect(ui.renderEpisode(known)).not.toContain("Retry upload");
+        expect(ui.renderEpisode(handled)).toContain("Retry status check");
+        expect(ui.renderEpisode(handled)).toContain("&lt;private&gt;");
+        expect(ui.renderEpisode(handled)).not.toContain("Mark as handled");
+    });
+
     it("sorts dates and numeric durations in both directions without mutating the input", () => {
         const { ui } = library();
         const recent = { ...episode, duration: 9, pubDate: "2026-03-12T00:00:00Z" };

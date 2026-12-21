@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readdirSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { services, validPause, type ProviderPause, type Service } from "./provider.js";
@@ -20,11 +21,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// Older libraries have no per-attempt ID. Derive a stable key without writing on read.
+export function spotifyReviewId({ bookmarkId, spotify }: ProcessedBookmark): string | undefined {
+    if (!spotify?.error || spotify.removedAt || spotify.errorHandledAt || spotify.uploading) return;
+    return spotify.errorId ?? createHash("sha256").update(JSON.stringify([bookmarkId, spotify])).digest("hex");
+}
+
 function isSpotifyState(value: unknown): boolean {
     return isRecord(value)
         && (value.uploading === undefined || typeof value.uploading === "boolean")
         && (value.awaitingApproval === undefined || typeof value.awaitingApproval === "boolean")
-        && ["uploadedAt", "episodeId", "episodeUri", "showId", "readyStatus", "removedAt", "error"]
+        && (value.errorHandledAt === undefined || (typeof value.errorHandledAt === "string"
+            && Number.isFinite(Date.parse(value.errorHandledAt))))
+        && ["uploadedAt", "episodeId", "episodeUri", "showId", "readyStatus", "removedAt", "error", "errorId"]
             .every(key => value[key] === undefined || typeof value[key] === "string");
 }
 
@@ -333,8 +342,8 @@ export class StateManager {
             let changed = false;
             for (const episode of Object.values(state.processedBookmarks)) {
                 if (!episode.spotify?.uploading) continue;
-                const { uploading, ...previous } = episode.spotify;
-                episode.spotify = { ...previous, error: "Spotify upload interrupted. Check the show before retrying." };
+                const { uploading, errorHandledAt, ...previous } = episode.spotify;
+                episode.spotify = { ...previous, errorId: randomUUID(), error: "Spotify upload interrupted. Check the show before retrying." };
                 changed = true;
             }
             return changed ? true : null;
@@ -371,12 +380,24 @@ export class StateManager {
         return this.load().lastRun;
     }
 
+    handleSpotifyError(bookmarkId: string, reviewId: string): boolean {
+        return this.mutate(state => {
+            const episode = state.processedBookmarks[bookmarkId];
+            if (!episode?.spotify || !reviewId || spotifyReviewId(episode) !== reviewId) return null;
+            // A review is not a successful provider call. Preserve the error and service observation.
+            episode.spotify.errorHandledAt = new Date().toISOString();
+            return true;
+        }) === true;
+    }
+
     /** Update Spotify alone, preserving episode identity and the last pipeline run. */
     updateSpotify(bookmarkId: string, spotify: SpotifyUploadState): void {
         this.mutate(state => {
             const episode = state.processedBookmarks[bookmarkId];
             if (!episode) throw new Error("Episode not found");
-            episode.spotify = spotify;
+            // Status retries may spread the previous state, even for an identical new failure.
+            const { errorId, errorHandledAt, ...result } = spotify;
+            episode.spotify = result.error ? { ...result, errorId: randomUUID() } : result;
             if (!spotify.uploading && !spotify.removedAt) {
                 mergeObservations(state, { spotify: spotify.error
                     ? { failed: true } : { failed: false, lastSuccess: new Date().toISOString() } });

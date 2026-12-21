@@ -63,6 +63,11 @@
 .health-link { font-size: inherit; background: none; border: 0; color: var(--accent-text); font-weight: 500; }
 #healthPanel details { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 12px; }
 #healthDetails { margin-bottom: 0; }
+#audioFiles { margin-top: 10px; max-height: 22rem; overflow: auto; }
+#audioFiles li { display: flex; flex-wrap: wrap; gap: 3px 16px; justify-content: space-between; padding: 8px 0; }
+#audioFiles li + li { border-top: 1px solid var(--border); }
+#audioFiles bdi { font-weight: 500; white-space: pre-wrap; }
+#audioFiles span { color: var(--text2); font-variant-numeric: tabular-nums; }
 @media (max-width: 550px) {
   #healthTimes { gap: 8px; }
 }
