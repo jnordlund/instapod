@@ -94,6 +94,11 @@ export class HealthMonitor {
         }
     }
 
+    get spotifyFailure() {
+        const observation = this.library.history.providers?.spotify;
+        return observation?.failed ? observation : undefined;
+    }
+
     // A Spotify update changes the library index but never the local audio.
     spotifyChanged() {
         const previous = this.storageBlocked;

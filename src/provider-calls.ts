@@ -1,6 +1,6 @@
 export const providerNames = ["instapaper", "openai", "tts", "spotify"] as const;
 export type Provider = typeof providerNames[number];
-export type Observations = Partial<Record<Provider, { lastSuccess?: string; failed: boolean }>>;
+export type Observations = Partial<Record<Provider, { lastSuccess?: string; failed: boolean; failureId?: string }>>;
 
 // Keep only the outcome of an operation. Neither arguments nor errors belong in diagnostics.
 export class ProviderCalls {

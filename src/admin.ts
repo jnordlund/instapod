@@ -474,12 +474,23 @@ export function createAdminRouter(
     res.set("Cache-Control", "no-store");
     const config = getConfig();
     if (!config.spotify_upload?.enabled) return res.json({ enabled: false });
+    const failure = health.spotifyFailure;
+    let capacity;
     try {
-      const capacity = await getSpotifyCapacity(config, state);
-      res.json({ enabled: true, ...capacity, autoDelete: config.spotify_upload.auto_delete_oldest === true });
+      capacity = await getSpotifyCapacity(config, state);
     } catch {
-      res.status(502).json({ error: "Could not check Spotify episodes. Check authentication and the show ID." });
+      return res.status(502).json({ error: "Could not check Spotify episodes. Check authentication and the show ID." });
     }
+    // A show ID here means the remote episode list was read, even when empty.
+    if (failure && capacity.showId && getConfig() === config && !health.storageBlocked) {
+      try {
+        state.recordSpotifyRecovery(failure.failureId);
+        health.spotifyChanged();
+      } catch {
+        console.warn("[spotify] Checked capacity but could not save service health. Check library storage.");
+      }
+    }
+    res.json({ enabled: true, ...capacity, autoDelete: config.spotify_upload.auto_delete_oldest === true });
   });
 
   router.get("/api/spotify/status", async (req, res) => {

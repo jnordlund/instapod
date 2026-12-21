@@ -14,6 +14,7 @@ import { InstapaperClient } from "../src/instapaper.js";
 import { getOnboardingStatus } from "../src/onboarding.js";
 import { ImportRunner, startScheduler } from "../src/scheduler.js";
 import { createServer } from "../src/server.js";
+import * as spotify from "../src/spotify.js";
 import { StateManager } from "../src/state.js";
 import { synthesize } from "../src/tts.js";
 import type { AppConfig, ImportRun } from "../src/types.js";
@@ -350,6 +351,122 @@ it("reviews private cached audio and nine saved errors independently of the serv
     state.recordProviderCalls({ spotify: { failed: false, lastSuccess: later } });
     await monitor.refresh();
     expect(await summary()).toMatchObject({ status: "ok" });
+});
+
+async function spotifyHealth() {
+    Object.assign(config.spotify_upload!, { enabled: true, show_id: "show" });
+    const list = vi.spyOn(spotify, "listSpotifyEpisodes").mockResolvedValue([]);
+    monitor.configure(config);
+    await monitor.refresh();
+    const request = await start();
+    const login = await request("/api/admin/login", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: "test-password" }),
+    });
+    const headers = { cookie: login.headers.get("set-cookie")!.split(";")[0] };
+    const capacity = () => request("/api/spotify/capacity", { headers });
+    const health = async () => (await request("/api/health", { headers })).json();
+    const summary = async () => (await request("/health")).json();
+    return { list, capacity, health, summary, request, headers };
+}
+
+it("clears a stale Spotify warning on a successful episode list and keeps the recovery across restarts", async () => {
+    // Older indexes can retain a failed service call after the episode was deleted.
+    writeFileSync(join(dir, "state.json"), JSON.stringify({
+        processedBookmarks: {}, lastRun: now, health: { providers: { spotify: { failed: true, lastSuccess: now } } },
+    }));
+    const { capacity, health, summary, list } = await spotifyHealth();
+    expect(await summary()).toMatchObject({ status: "degraded", storage: { status: "ok" } });
+    vi.setSystemTime(new Date(later));
+    expect(await (await capacity()).json()).toMatchObject({ showId: "show", count: 0 });
+    expect(await summary()).toMatchObject({ status: "ok", lastRun: now });
+    expect((await health()).diagnostics.providers).toContainEqual({ name: "spotify", status: "ok", lastSuccess: later });
+    const restarted = new HealthMonitor(config, new StateManager(dir), runner, scan);
+    await restarted.refresh();
+    expect(restarted.snapshot().summary.status).toBe("ok");
+    expect(list).toHaveBeenCalledOnce();
+});
+
+it("keeps open Spotify episode errors and only writes the service recovery once", async () => {
+    state.addProcessed(episode);
+    state.addProcessed({ ...episode, bookmarkId: "reviewed", filename: "reviewed.mp3",
+        spotify: { error: "Previous failure", errorHandledAt: now } });
+    state.updateSpotify(episode.bookmarkId, { error: "429 Too many requests" });
+    const { capacity, health, summary, list } = await spotifyHealth();
+    list.mockResolvedValue([{ id: "remote", title: "Test", createdAt: now }]);
+    const original = state.getProcessedBookmarks();
+    expect((await capacity()).status).toBe(200);
+    const { diagnostics } = await health();
+    expect(diagnostics.providers).toContainEqual({ name: "spotify", status: "ok", lastSuccess: now });
+    expect(diagnostics.spotifyErrors).toBe(1);
+    expect((await summary()).status).toBe("degraded");
+    expect(state.getProcessedBookmarks()).toEqual(original);
+
+    vi.setSystemTime(new Date(later));
+    expect((await capacity()).status).toBe(200);
+    expect((await health()).diagnostics.providers).toEqual(diagnostics.providers);
+});
+
+it("requires a live Spotify episode list to clear the service warning", async () => {
+    state.recordProviderCalls({ spotify: { failed: true } });
+    const { capacity, list, request, headers, health } = await spotifyHealth();
+    vi.spyOn(spotify, "getSpotifyStatus").mockResolvedValue({ installed: true, authenticated: true, cliPath: "test" });
+    expect((await request("/api/spotify/status", { headers })).status).toBe(200);
+    vi.spyOn(spotify, "resolveSpotifyShowId").mockResolvedValueOnce(undefined);
+    expect(await (await capacity()).json()).toMatchObject({ enabled: true, count: 0 });
+    list.mockRejectedValueOnce(Error("429"));
+    expect((await capacity()).status).toBe(502);
+    config.spotify_upload!.enabled = false;
+    expect(await (await capacity()).json()).toEqual({ enabled: false });
+    expect(list).toHaveBeenCalledOnce();
+    await monitor.refresh();
+    expect((await health()).diagnostics.providers).toContainEqual({ name: "spotify", status: "error", lastSuccess: null });
+});
+
+it("does not let a slow Spotify check clear a newer failure from the import worker", async () => {
+    state.addProcessed(episode);
+    state.updateSpotify(episode.bookmarkId, { error: "429" });
+    const { capacity, health, list } = await spotifyHealth();
+    list.mockImplementationOnce(async () => {
+        // Same message and time, but a different attempt in another process.
+        new StateManager(dir).updateSpotify(episode.bookmarkId, { error: "429" });
+        return [];
+    });
+    expect((await capacity()).status).toBe(200);
+    await monitor.refresh();
+    expect((await health()).diagnostics.providers).toContainEqual({ name: "spotify", status: "error", lastSuccess: null });
+    expect((await capacity()).status).toBe(200);
+    expect((await health()).diagnostics.providers).toContainEqual({ name: "spotify", status: "ok", lastSuccess: now });
+});
+
+it("ignores Spotify results for a show that changed during the check", async () => {
+    state.recordProviderCalls({ spotify: { failed: true } });
+    const { capacity, list, request, headers, summary } = await spotifyHealth();
+    vi.stubEnv("CONFIG_PATH", join(dir, "config.yaml"));
+    try {
+        list.mockImplementationOnce(async () => {
+            const response = await request("/api/config", {
+                method: "PUT", headers: { ...headers, "content-type": "application/json" },
+                body: JSON.stringify({ spotify_upload: { show_id: "another" } }),
+            });
+            expect(response.status).toBe(200);
+            return [];
+        });
+        expect((await capacity()).status).toBe(200);
+        expect((await summary()).status).toBe("degraded");
+        expect(await (await capacity()).json()).toMatchObject({ showId: "another" });
+        expect((await summary()).status).toBe("ok");
+    } finally {
+        vi.unstubAllEnvs();
+    }
+});
+
+it.each(["read-only storage", "a failed write"])("keeps live Spotify capacity readable during %s", async problem => {
+    state.recordProviderCalls({ spotify: { failed: true } });
+    if (problem === "read-only storage") scan.mockResolvedValue({ ...okDisk, writable: false });
+    const { capacity, health } = await spotifyHealth();
+    if (problem === "a failed write") writeFileSync(join(dir, "state.json.lock"), "unavailable");
+    expect(await (await capacity()).json()).toMatchObject({ showId: "show", count: 0 });
+    expect((await health()).diagnostics.providers).toContainEqual({ name: "spotify", status: "error", lastSuccess: null });
 });
 
 async function audioFixture() {

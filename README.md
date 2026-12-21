@@ -163,7 +163,8 @@ The most severe active condition determines the summary.
 - Instapod rechecks the recording and library before deleting. It refuses changed, replaced, linked or newly referenced files. Wait for a complete storage check, writable storage, recovery to finish and all jobs to stop. Removing an unreferenced MP3 leaves the library, RSS feed, existing backups and Spotify unchanged.
 - **Review episodes** on a Spotify warning opens **Episodes → Open errors**. Expand a status to see the saved error and whether Instapod has a remote ID. With an ID, **Retry status check** only checks the existing upload. Without an ID, check the show for duplicates before confirming **Retry upload**. Any required replacement approval still applies.
 - **Mark as handled** records the review time and retains the error under **Episodes → Handled**. This removes that occurrence from monitoring without contacting Spotify. A later failure alerts again, even with identical text. A rejected stale review means the episode changed. Check its current status before trying again.
-- **Check Spotify connection** opens **Configuration → Spotify Upload**. The last failed service call is tracked separately. Handling an episode leaves service and storage warnings active. A successful Spotify upload or status retry can clear the service warning. Check `/health` again after resolving all active warnings.
+- **Check Spotify connection** opens **Configuration → Spotify Upload**. To check now, open **More Spotify options** and choose **Refresh status**, or use the refresh arrow beside **Spotify episodes**. With Spotify uploads enabled, the visible admin page also checks capacity every minute.
+- When Spotify returns the show's episode list, even an empty one, Instapod clears the earlier service warning and saves the time of recovery. Checking local sign-in alone cannot clear it. A successful upload or episode status retry can also clear the warning. Open episode errors and other warnings still affect overall health. The badge updates on the next health poll, normally within ten seconds.
 
 ### Interpreting diagnostics
 
@@ -432,7 +433,7 @@ The matching environment variables are `SPOTIFY_UPLOAD_EPISODE_LIMIT` and `SPOTI
 | `GET` | `/api/spotify/status` | Check Spotify authentication and CLI versions. Add `?checkUpdates=1` to check for releases even before installation. |
 | `POST` | `/api/spotify/install` | Install `save-to-spotify` from the admin UI |
 | `POST` | `/api/spotify/update` | Update the installed CLI |
-| `GET` | `/api/spotify/capacity` | Check the target show count, chosen limit and oldest eligible upload when full |
+| `GET` | `/api/spotify/capacity` | Check the target show count, chosen limit and oldest eligible upload when full. A successful episode list clears a previous Spotify service warning. |
 | `POST` | `/api/episodes/:id/spotify/retry` | Retry an upload or status check, or approve a pending replacement |
 | `POST` | `/api/episodes/:id/spotify/handle` | Send the episode’s current `spotifyReviewId` as `reviewId` to acknowledge one saved error |
 | `POST` | `/api/spotify/auth/start` | Start headless Spotify auth |

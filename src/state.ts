@@ -77,6 +77,7 @@ function isImportRun(run: unknown): boolean {
 
 function isObservation(value: unknown): boolean {
     return isRecord(value) && typeof value.failed === "boolean"
+        && (value.failureId === undefined || typeof value.failureId === "string")
         && (value.lastSuccess === undefined || typeof value.lastSuccess === "string");
 }
 
@@ -96,7 +97,10 @@ function mergeObservations(state: AppState, calls: Observations): void {
     const providers = (state.health ??= {}).providers ??= {};
     for (const name of providerNames) {
         const call = calls[name];
-        if (call) providers[name] = { ...providers[name], ...call };
+        if (!call) continue;
+        const next = { ...providers[name], ...call };
+        if (name === "spotify") next.failureId = call.failed ? randomUUID() : undefined;
+        providers[name] = next;
     }
 }
 
@@ -318,6 +322,15 @@ export class StateManager {
 
     recordProviderCalls(calls: Observations): void {
         this.mutate(state => mergeObservations(state, calls));
+    }
+
+    recordSpotifyRecovery(failureId: string | undefined): void {
+        this.mutate(state => {
+            // Compare under the writer lock. Legacy failures have no ID, new attempts always do.
+            const current = state.health?.providers?.spotify;
+            if (!current?.failed || current.failureId !== failureId) return null;
+            mergeObservations(state, { spotify: { failed: false, lastSuccess: new Date().toISOString() } });
+        });
     }
 
     recordImport(run: ImportRun, calls: Observations = {}): void {
