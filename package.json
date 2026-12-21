@@ -1,6 +1,6 @@
 {
     "name": "instapod",
-    "version": "1.2.2",
+    "version": "1.2.3",
     "license": "MIT",
     "description": "Convert Instapaper articles to podcast episodes via TTS",
     "type": "module",
