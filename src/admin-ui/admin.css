@@ -362,6 +362,9 @@ header h1 {
 @media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } }
 .form-group { display: flex; flex-direction: column; gap: 5px; }
 .form-group.full { grid-column: 1 / -1; }
+[id$="TestResult"][data-state="changed"] { color: var(--warning); font-weight: 500; }
+[id$="TestResult"][data-state="success"] { color: var(--success); }
+[id$="TestResult"][data-state="error"] { color: var(--danger-text); }
 .form-group label {
   font-size: 0.83rem;
   font-weight: 500;
