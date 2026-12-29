@@ -208,6 +208,7 @@ function updateSetupGuide() {
 
 function renderOnboardingStatus(status) {
   onboardingStatus = status;
+  syncFeedActions();
 
   const setupComplete = Boolean(status.recovery || (status.runnable && status.firstRunComplete && !setupHasChanges()));
   const setupTabBtn = document.getElementById('tabBtnSetup');
@@ -354,7 +355,14 @@ function sortedEpisodes(episodes, order) {
     : Date.parse(a.pubDate) - Date.parse(b.pubDate)));
 }
 
+function syncSpotifyFilter() {
+  // Keep active filters reachable if the last matching upload disappears during polling.
+  document.getElementById('episodeSpotifyControl').hidden = !currentConfig?.spotify_upload?.enabled &&
+    document.getElementById('spotifyColumn').hidden && !episodeSpotifyFilter.value;
+}
+
 function applyEpisodeFilters() {
+  syncSpotifyFilter();
   const query = episodeSearch.value.trim().toLowerCase();
   const filter = episodeSpotifyFilter.value;
   let matches = 0;
@@ -1739,6 +1747,7 @@ function populateForm(c) {
   for (const [key, value] of Object.entries(openaiTts)) setValue('cfg-tts-openai-' + key, value);
   updateTtsFields();
   setChecked('cfg-spotify-enabled', c.spotify_upload?.enabled);
+  syncSpotifyFilter();
   setValue('cfg-spotify-cli_path', c.spotify_upload?.cli_path);
   updateSpotifyPathHint();
   setValue('cfg-spotify-language', c.spotify_upload?.language);
@@ -1800,6 +1809,7 @@ function getFeedAccessPreviewUrl() {
 
 function updateFeedAccessPreview() {
   setValue('cfg-feed-access-preview', getFeedAccessPreviewUrl());
+  syncFeedActions();
 }
 
 function generateFeedAccessToken() {
@@ -1820,17 +1830,74 @@ function generateFeedAccessToken() {
   showToast('New feed token generated. After saving, update podcast player subscriptions; current feed URLs will stop working.', 'warning', 7000);
 }
 
-async function copyFeedUrl() {
-  const url = getFeedAccessPreviewUrl();
-  if (!url || url.includes('<token>')) {
-    showToast('Set base URL and token before copying', 'error');
-    return;
+// The server publishes the URL. Only offer it when the saved settings agree with that snapshot.
+function savedFeedUrl() {
+  const url = onboardingStatus?.feedUrl;
+  const base = currentConfig?.server?.base_url?.replace(/\/$/, '');
+  const access = currentConfig?.feed_access;
+  if (!url || !base || !/^https?:\/\//i.test(base) || /[?#\s\\]/.test(base)) return '';
+  try {
+    const parsed = new URL(base);
+    if (parsed.username || parsed.password) return '';
+  } catch {
+    return '';
   }
+  if (access?.enabled && !/^[A-Za-z0-9_-]{16,128}$/.test(access.token || '')) return '';
+  const path = access?.enabled ? '/' + access.token + '/feed' : '/feed';
+  return url === base + path ? url : '';
+}
+
+const subscribeDialog = document.getElementById('subscribeDialog');
+const feedCopyStatus = document.getElementById('feedCopyStatus');
+const manualFeedUrl = document.getElementById('manualFeedUrl');
+
+function syncFeedActions() {
+  const url = savedFeedUrl();
+  document.getElementById('subscribeFeed').hidden = !url;
+  const canCopyPreview = Boolean(url && url === getFeedAccessPreviewUrl());
+  document.getElementById('copyPreviewFeed').disabled = !canCopyPreview;
+  document.getElementById('feedPreviewHint').textContent = canCopyPreview ? ''
+    : 'Finish and save your feed settings before copying the URL.';
+  if (subscribeDialog.open && (!url || (manualFeedUrl.value && manualFeedUrl.value !== url))) {
+    subscribeDialog.close();
+  }
+}
+
+function openSubscription() {
+  if (!savedFeedUrl()) return;
+  document.getElementById('feedAccessNotice').textContent = currentConfig.feed_access?.enabled
+    ? 'Keep this link private. It includes a token that gives anyone with the link access to your audio.'
+    : 'Token protection is off. Anyone who can reach your server can listen.';
+  subscribeDialog.showModal();
+}
+
+subscribeDialog.addEventListener('close', () => {
+  feedCopyStatus.textContent = '';
+  manualFeedUrl.value = '';
+  document.getElementById('manualFeed').hidden = true;
+});
+
+async function copyFeedUrl() {
+  const url = savedFeedUrl();
+  const inDialog = subscribeDialog.open;
+  if (!url || (!inDialog && url !== getFeedAccessPreviewUrl())) return;
   try {
     await navigator.clipboard.writeText(url);
-    showToast('Feed URL copied');
+    if (!inDialog) showToast('Feed URL copied');
+    else if (subscribeDialog.open) feedCopyStatus.textContent = 'Feed URL copied. Paste it into your podcast app.';
   } catch {
-    showToast('Could not copy feed URL', 'error');
+    if (url !== savedFeedUrl()) return;
+    if (inDialog) {
+      if (!subscribeDialog.open) return;
+      feedCopyStatus.textContent = 'Copy the selected URL manually.';
+      document.getElementById('manualFeed').hidden = false;
+      manualFeedUrl.value = url;
+      manualFeedUrl.focus();
+      manualFeedUrl.select();
+    } else if (url === getFeedAccessPreviewUrl()) {
+      showToast('Copy the selected URL manually.', 'warning');
+      document.getElementById('cfg-feed-access-preview').select();
+    }
   }
 }
 
