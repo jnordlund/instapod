@@ -125,7 +125,9 @@ export function getOnboardingStatus(
             feedReady ? "complete" : "missing",
             true,
             feedReady
-                ? `Podcast feed will be served at ${getFeedUrl(config)}.`
+                ? config.feed_access?.enabled
+                    ? "The feed and audio require a token. Subscribe from Episodes."
+                    : `Podcast feed will be served at ${getFeedUrl(config)}.`
                 : "Add the public base URL and feed metadata.",
             "Add feed settings"
         ),

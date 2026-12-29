@@ -230,7 +230,7 @@
           <label for="episodeSearch">Search episodes</label>
           <input type="search" id="episodeSearch" placeholder="Title or source" aria-controls="episodeList">
         </div>
-        <div class="form-group">
+        <div class="form-group" id="episodeSpotifyControl" hidden>
           <label for="episodeSpotifyFilter">Spotify status</label>
           <select id="episodeSpotifyFilter" aria-controls="episodeList">
             <option value="">All</option>
@@ -258,6 +258,8 @@
       <div class="episode-grid playlist-heading">
         <h2 id="episodesHeading">Episodes <span id="episodeMatches" role="status"></span></h2>
         <span id="spotifyColumn" hidden>Spotify</span>
+        <button type="button" class="btn btn-sm" id="subscribeFeed" hidden
+          aria-haspopup="dialog" onclick="openSubscription()">Subscribe via RSS</button>
       </div>
       <div class="empty-state" id="episodeNoMatches" hidden>
         No matching episodes.
@@ -276,6 +278,21 @@
       </div>
     </div>
   </div>
+
+  <dialog id="subscribeDialog" aria-labelledby="subscribeHeading" aria-describedby="subscribeHelp feedAccessNotice">
+    <h2 id="subscribeHeading">Listen in your podcast app</h2>
+    <p id="subscribeHelp">Copy the feed URL, then paste it into your podcast app’s “Add by URL” option. New episodes will appear automatically.</p>
+    <p id="feedAccessNotice"></p>
+    <div id="feedCopyStatus" role="status"></div>
+    <div class="form-group" id="manualFeed" hidden>
+      <label for="manualFeedUrl">Saved feed URL</label>
+      <input type="text" id="manualFeedUrl" readonly spellcheck="false" autocomplete="off">
+    </div>
+    <form method="dialog">
+      <button class="btn btn-ghost">Close</button>
+      <button type="button" class="btn btn-primary" onclick="copyFeedUrl()" autofocus>Copy feed URL</button>
+    </form>
+  </dialog>
 
   <!-- Logs tab -->
   <div class="tab-content" id="tab-logs">
@@ -677,8 +694,9 @@
           <label>Feed URL Preview</label>
           <div class="field-with-action">
             <input type="text" id="cfg-feed-access-preview" readonly>
-            <button type="button" class="btn btn-ghost btn-sm" onclick="copyFeedUrl()">Copy feed URL</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="copyPreviewFeed" onclick="copyFeedUrl()" disabled>Copy feed URL</button>
           </div>
+          <div class="form-help" id="feedPreviewHint"></div>
         </div>
         <div class="form-group full">
           <label>Allowed CIDRs (one per line)</label>

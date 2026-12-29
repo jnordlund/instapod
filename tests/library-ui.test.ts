@@ -14,9 +14,12 @@ const episode = {
 // Run the actual admin handlers without starting the page's network requests and timers.
 function library() {
     const fetch = vi.fn();
+    const writeText = vi.fn();
     const field = () => ({
         value: "", innerHTML: "", textContent: "", disabled: false, hidden: false, dataset: {},
-        addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] as unknown[],
+        open: false, checked: false, select: vi.fn(), listeners: new Map<string, () => void>(),
+        addEventListener(type: string, handler: () => void) { this.listeners.set(type, handler); },
+        querySelector: () => null, querySelectorAll: () => [] as unknown[],
         focus: vi.fn(), showModal: vi.fn(), close: vi.fn(), replaceChildren: vi.fn(),
         after: vi.fn(), removeAttribute: vi.fn(), load: vi.fn(),
     });
@@ -36,6 +39,13 @@ function library() {
         episodesById.set(episode.bookmarkId, episode);
         ({
             matchesEpisode, sortedEpisodes, episodeSource, renderEpisode, loadEpisodes,
+            copyFeedUrl, openSubscription, updateFeedAccessPreview, clearEpisodeFilters,
+            snapshot(config, feedUrl) {
+                currentConfig = config;
+                onboardingStatus = { feedUrl };
+                syncFeedActions();
+                syncSpotifyFilter();
+            },
             markPlaying() { playingEpisodeId = episode.bookmarkId; },
             open(tts) {
                 currentConfig = { tts };
@@ -44,13 +54,109 @@ function library() {
             submit: () => regenerateEpisode({ preventDefault() {} })
         })
     `).runInNewContext({
+        navigator: { clipboard: { writeText } }, setTimeout: vi.fn(),
         document, fetch, URL, episode: { ...episode }, ADMIN_DEFAULTS: { DEFAULT_OPENAI_TTS, TTS_VOICE_SUGGESTIONS },
     });
     getElementById("regenerateDialog").querySelectorAll = () => [getElementById("regenerateVoice"), getElementById("regenerateSubmit")];
-    return { ui, fetch, get: getElementById };
+    const dialog = getElementById("subscribeDialog");
+    dialog.showModal.mockImplementation(() => { dialog.open = true; });
+    dialog.close.mockImplementation(() => { dialog.open = false; dialog.listeners.get("close")!(); });
+    return { ui, fetch, writeText, get: getElementById };
 }
 
+describe("feed subscription", () => {
+    const base = "https://pod.example.org/listen";
+    const token = "demo-only-feed-token";
+    const url = base + "/" + token + "/feed";
+    const config = { server: { base_url: base + "/" }, feed_access: { enabled: true, token } };
+
+    it("copies the saved feed from Episodes while Configuration has a different draft", async () => {
+        const { ui, get, writeText } = library();
+        ui.snapshot(config, url);
+        get("cfg-server-base_url").value = base;
+        get("cfg-feed-access-enabled").checked = true;
+        get("cfg-feed-access-token").value = "unsaved-token-1234";
+        ui.updateFeedAccessPreview();
+        expect(get("copyPreviewFeed").disabled).toBe(true);
+        await ui.copyFeedUrl();
+        expect(writeText).not.toHaveBeenCalled();
+
+        ui.openSubscription();
+        expect(get("feedAccessNotice").textContent).toContain("Keep this link private");
+        await ui.copyFeedUrl();
+        expect(writeText).toHaveBeenCalledWith(url);
+        expect(get("feedCopyStatus").textContent).toContain("copied");
+        expect(get("manualFeedUrl").value).toBe("");
+        get("subscribeDialog").close();
+        get("cfg-feed-access-token").value = token;
+        ui.updateFeedAccessPreview();
+        expect(get("copyPreviewFeed").disabled).toBe(false);
+        await ui.copyFeedUrl();
+        expect(writeText).toHaveBeenCalledTimes(2);
+    });
+
+    it("selects the URL for manual copying on clipboard failure and clears it on close", async () => {
+        const { ui, get, writeText } = library();
+        ui.snapshot(config, url);
+        ui.openSubscription();
+        writeText.mockRejectedValueOnce(new Error("Permission denied"));
+        await ui.copyFeedUrl();
+        expect(get("manualFeedUrl").value).toBe(url);
+        expect(get("manualFeedUrl").select).toHaveBeenCalledOnce();
+        expect(get("feedCopyStatus").textContent).toContain("manually");
+        get("subscribeDialog").close();
+        expect(get("manualFeedUrl").value).toBe("");
+        expect(get("manualFeed").hidden).toBe(true);
+    });
+
+    it("identifies feeds without token protection", async () => {
+        const { ui, get, writeText } = library();
+        ui.snapshot({ server: { base_url: base } }, base + "/feed");
+        ui.openSubscription();
+        expect(get("feedAccessNotice").textContent).toContain("protection is off");
+        await ui.copyFeedUrl();
+        expect(writeText).toHaveBeenCalledWith(base + "/feed");
+    });
+
+    it("rejects incomplete, stale or invalid feed URLs", async () => {
+        const { ui, get, writeText } = library();
+        for (const [settings, feedUrl] of [
+            [config, null], [config, base + "/feed"],
+            [{ ...config, feed_access: { enabled: true, token: "short" } }, base + "/short/feed"],
+            ...["javascript:alert(1)", "https://me:password@host", "https://host?q=1", "https://"].map(
+                base_url => [{ server: { base_url } }, base_url + "/feed"]
+            ),
+        ]) {
+            ui.snapshot(settings, feedUrl);
+            expect(get("subscribeFeed").hidden).toBe(true);
+            ui.openSubscription();
+            await ui.copyFeedUrl();
+        }
+        expect(get("subscribeDialog").showModal).not.toHaveBeenCalled();
+        expect(writeText).not.toHaveBeenCalled();
+    });
+});
+
 describe("episode library", () => {
+    it("shows Spotify filtering only for enabled uploads, historical statuses or an active filter", async () => {
+        const { ui, fetch, get } = library();
+        fetch.mockResolvedValueOnce(Response.json([episode]));
+        await ui.loadEpisodes();
+        expect(get("episodeSpotifyControl").hidden).toBe(true);
+        ui.snapshot({ spotify_upload: { enabled: true } });
+        expect(get("episodeSpotifyControl").hidden).toBe(false);
+        ui.snapshot({ spotify_upload: { enabled: false } });
+        fetch.mockResolvedValueOnce(Response.json([{ ...episode, spotify: { removedAt: "today" } }]));
+        await ui.loadEpisodes();
+        expect(get("episodeSpotifyControl").hidden).toBe(false);
+        get("episodeSpotifyFilter").value = "removed";
+        fetch.mockResolvedValueOnce(Response.json([episode]));
+        await ui.loadEpisodes();
+        expect(get("episodeSpotifyControl").hidden).toBe(false);
+        ui.clearEpisodeFilters();
+        expect(get("episodeSpotifyControl").hidden).toBe(true);
+    });
+
     it("keeps the query and Spotify filter through polling, searching both titles and sources", async () => {
         const { ui, fetch, get } = library();
         get("episodeSearch").value = "  åLAND  ";

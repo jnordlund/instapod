@@ -196,8 +196,8 @@ a:focus-visible {
   </nav>
   <main class="main">
     <section class="intro" aria-labelledby="landing-title">
-      <h1 id="landing-title">Your private article-to-audio workspace.</h1>
-      <p class="summary">Instapod turns saved Instapaper reads into translated audio episodes and a private podcast feed.</p>
+      <h1 id="landing-title">Your reading list, now a podcast.</h1>
+      <p class="summary">Instapod translates your saved Instapaper articles and narrates them for your podcast app.</p>
       <div class="actions">
         <a class="primary-action" href="/admin">Open admin</a>
       </div>

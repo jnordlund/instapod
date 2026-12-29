@@ -108,5 +108,6 @@ describe("onboarding status", () => {
 
         expect(status.runnable).toBe(true);
         expect(status.feedUrl).toBe("https://pod.example.com/abc1234567890_xyz/feed");
+        expect(JSON.stringify(status.steps)).not.toContain("abc1234567890_xyz");
     });
 });
