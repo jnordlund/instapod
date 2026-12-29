@@ -181,6 +181,23 @@ header h1 {
 }
 
 /* Keep import state and its controls together, leaving room for the active task. */
+.refresh-warning:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: .88rem;
+  line-height: 1.5;
+  border-radius: var(--radius);
+}
+#refreshMessage { flex: 1 1 14rem; }
+.refresh-warning button { min-height: 40px; background: var(--surface); }
+
 .status-bar {
   display: flex;
   align-items: center;
@@ -1013,6 +1030,7 @@ body { padding-bottom: var(--player-space, 0px); }
 .empty-state {
   text-align: center;
   padding: 40px 20px;
+  overflow-wrap: anywhere;
   color: var(--text2);
 }
 @media (prefers-reduced-motion: reduce) {
