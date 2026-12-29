@@ -289,18 +289,27 @@
   <!-- Logs tab -->
   <div class="tab-content" id="tab-logs">
     <div class="card">
-      <h2>Logs</h2>
-      <div class="log-toolbar">
-        <div class="log-meta" id="logsMeta">Loading...</div>
-        <div style="display:flex;align-items:center;gap:10px;">
-          <label style="display:flex;align-items:center;gap:6px;color:var(--text2);font-size:0.8rem;">
-            <input type="checkbox" id="logs-auto-refresh" checked>
-            Auto refresh
-          </label>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="loadLogs(true)">Refresh</button>
-        </div>
+      <div class="log-toolbar log-heading">
+        <h2 id="logsHeading">Logs</h2>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="loadLogs(true)">Refresh</button>
       </div>
-      <pre class="log-viewer" id="logViewer">Loading logs...</pre>
+      <div class="log-toolbar">
+        <label>Level
+          <select id="logLevel" onchange="renderLogs(true)" aria-controls="logViewer">
+            <option value="">All levels</option>
+            <option value="error">Errors</option>
+            <option value="warn">Warnings</option>
+            <option value="info">Info</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="logs-auto-refresh" checked> Auto refresh</label>
+      </div>
+      <div class="log-toolbar">
+        <span class="log-meta" id="logsMeta">Loading…</span>
+        <button type="button" class="btn btn-ghost btn-sm" id="logLatest" onclick="jumpToLatest()" aria-controls="logViewer" hidden>Jump to latest ↓</button>
+      </div>
+      <div id="logError" role="status"></div>
+      <pre class="log-viewer" id="logViewer" tabindex="0" role="region" aria-labelledby="logsHeading" onscroll="updateLogFollow()">Loading logs…</pre>
     </div>
   </div>
 

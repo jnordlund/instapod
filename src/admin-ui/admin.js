@@ -10,6 +10,7 @@ let lastImportId;
 let initialTabApplied = false;
 let logEntries = [];
 let latestLogId = 0;
+let logRequestVersion = 0;
 
 // ── Tab switching ──
 // Manual activation avoids fetching imports and logs while arrowing past a tab.
@@ -736,61 +737,69 @@ function renderEpisodeList() {
   applyEpisodeFilters();
 }
 
-function renderLogs() {
+function atLatestLog(viewer) {
+  return viewer.scrollHeight - viewer.clientHeight - viewer.scrollTop <= 2;
+}
+
+function updateLogFollow() {
   const viewer = document.getElementById('logViewer');
-  const meta = document.getElementById('logsMeta');
-  if (!viewer || !meta) return;
+  if (viewer.clientHeight) document.getElementById('logLatest').hidden = atLatestLog(viewer);
+}
 
-  if (logEntries.length === 0) {
-    viewer.textContent = 'No logs yet.';
-    meta.textContent = '0 entries';
-    return;
-  }
+function jumpToLatest() {
+  const viewer = document.getElementById('logViewer');
+  viewer.focus({ preventScroll: true });
+  viewer.scrollTop = viewer.scrollHeight;
+  updateLogFollow();
+}
 
-  viewer.textContent = logEntries.map((entry) => {
+function renderLogs(reset = false) {
+  const viewer = document.getElementById('logViewer');
+  const level = document.getElementById('logLevel').value;
+  const entries = level ? logEntries.filter(entry => entry.level === level) : logEntries;
+  const follow = reset || atLatestLog(viewer);
+  // Wrapped lines have variable heights. Anchor to an entry, even when older entries expire.
+  const anchor = !follow && Array.from(viewer.children).find(row =>
+    row.offsetTop + row.offsetHeight > viewer.scrollTop);
+  const offset = anchor ? anchor.offsetTop - viewer.scrollTop : 0;
+  let restored;
+  const rows = entries.map(entry => {
+    const row = document.createElement('span');
+    row.dataset.id = String(entry.id);
+    if (anchor && row.dataset.id === anchor.dataset.id) restored = row;
     const timestamp = formatLogTimestamp(entry.timestamp);
-    const level = String(entry.level || 'info').toUpperCase().padEnd(5, ' ');
+    const severity = String(entry.level || 'info').toUpperCase().padEnd(5, ' ');
     const source = entry.source ? '[' + entry.source + ']' : '';
-    const message = String(entry.message || '');
-    return '[' + timestamp + '] ' + level + ' ' + source + ' ' + message;
-  }).join('\n');
-
-  meta.textContent = logEntries.length + ' entries';
-
-  const autoRefresh = document.getElementById('logs-auto-refresh');
-  if (autoRefresh && autoRefresh.checked) {
-    viewer.scrollTop = viewer.scrollHeight;
-  }
+    row.textContent = '[' + timestamp + '] ' + severity + ' ' + source + ' ' + (entry.message || '');
+    return row;
+  });
+  if (rows.length) viewer.replaceChildren(...rows);
+  else viewer.textContent = logEntries.length ? 'No entries at this level.' : 'No logs yet.';
+  const count = (level ? entries.length + ' of ' : '') + logEntries.length;
+  document.getElementById('logsMeta').textContent = count + (logEntries.length === 1 ? ' entry' : ' entries');
+  viewer.scrollTop = follow ? viewer.scrollHeight : restored ? restored.offsetTop - offset : 0;
+  updateLogFollow();
 }
 
 async function loadLogs(forceFull = false) {
+  const version = ++logRequestVersion;
   try {
     const sinceParam = !forceFull && latestLogId > 0
       ? '&since=' + encodeURIComponent(String(latestLogId))
       : '';
     const r = await apiFetch('/api/logs?limit=400' + sinceParam);
-    const data = await r.json();
-    const incoming = Array.isArray(data.logs) ? data.logs : [];
-
-    if (forceFull || latestLogId === 0) {
-      logEntries = incoming;
-    } else if (incoming.length > 0) {
-      logEntries = logEntries.concat(incoming);
-      if (logEntries.length > 800) {
-        logEntries = logEntries.slice(logEntries.length - 800);
-      }
-    }
-
-    if (incoming.length > 0) {
-      latestLogId = incoming[incoming.length - 1].id;
-    } else if (forceFull && logEntries.length > 0) {
-      latestLogId = logEntries[logEntries.length - 1].id;
-    }
-
+    if (!r.ok) throw new Error('Could not load logs');
+    const { logs } = await r.json();
+    if (version !== logRequestVersion) return;
+    if (!Array.isArray(logs)) throw new Error('Invalid log response');
+    document.getElementById('logError').textContent = '';
+    if (sinceParam && !logs.length) return;
+    logEntries = sinceParam ? logEntries.concat(logs).slice(-800) : logs;
+    latestLogId = logEntries.at(-1)?.id ?? 0;
     renderLogs();
   } catch (e) {
-    if (e.message !== 'auth') {
-      console.error('Failed to load logs:', e);
+    if (version === logRequestVersion && e.message !== 'auth') {
+      document.getElementById('logError').textContent = 'Could not load logs. Try Refresh.';
     }
   }
 }
@@ -2287,7 +2296,6 @@ async function doLogout() {
 initTabs();
 loadStatus();
 loadEpisodes();
-loadLogs(true);
 loadConfig().then(() => loadOnboardingStatus());
 loadSpotifyStatus();
 window.addEventListener('beforeunload', event => {
