@@ -32,7 +32,10 @@ class Element {
     click?: () => void;
     addEventListener(type: string, handler: () => void) { if (type === "click") this.click = handler; }
     querySelector(_selector: string): Element | null { return null; }
-    querySelectorAll(_selector: string): Element[] { return []; }
+    querySelectorAll(selector: string): Element[] {
+        if (selector !== "summary, button") return [];
+        return this.children.flatMap(child => ["summary", "button"].includes(child.id) ? [child] : child.querySelectorAll(selector));
+    }
     replaceChildren(...nodes: Element[]) { this.children = nodes; }
     append(...nodes: Element[]) { this.children.push(...nodes); }
     appendChild(node: Element) { this.append(node); }
@@ -50,9 +53,11 @@ function controls() {
         return elements.get(id)!;
     }
     const document = {
+        activeElement: undefined as { closest: () => Element } | undefined,
         getElementById: get, createElement: (tag: string) => new Element(tag), addEventListener() {},
         querySelectorAll: (selector: string) => selector === "#tab-imports button"
-            ? [...get("providerList").buttons, ...get("failureList").buttons, ...get("importHistory").buttons] : [],
+            ? [...get("providerList").buttons, ...get("failureList").buttons,
+                ...get("latestImport").buttons, ...get("importHistory").buttons] : [],
     };
     const ui = new Script(asset("admin.js").split("// ── Init ──")[0] + `
         ${asset("imports.js")}
@@ -63,7 +68,7 @@ function controls() {
     `).runInNewContext({
         document, fetch, confirm, Date, setTimeout: vi.fn(), ADMIN_DEFAULTS: { DEFAULT_OPENAI_TTS, TTS_VOICE_SUGGESTIONS },
     });
-    return { ui, get, fetch, confirm };
+    return { ui, get, fetch, confirm, document };
 }
 
 describe("configuration controls", () => {
@@ -197,7 +202,7 @@ describe("import controls", () => {
         const review = get("review");
         row.querySelector = selector => selector === ".episode-review" ? review : null;
         await ui.loadImports();
-        const [button] = get("importHistory").buttons;
+        const [button] = get("latestImport").buttons;
         expect(button.text).toBe("View episode");
         expect(button.dataset).toHaveProperty("navigation", "true");
         button.click!();
@@ -293,7 +298,7 @@ describe("import controls", () => {
             data: { runs: [], failures: [paused, { ...paused, bookmarkId: "2" }] }, path: "/api/imports/articles/a%2Fb/retry",
         },
         {
-            name: "a capped batch from history", list: "importHistory", label: "Retry failed articles (1)",
+            name: "a capped batch from the latest import", list: "latestImport", label: "Retry failed articles (1)",
             data: { runs: [run] }, path: "/api/imports/run%2F1/retry",
         },
     ])("confirms charges before retrying $name", async ({ list, label, data, path }) => {
@@ -313,15 +318,63 @@ describe("import controls", () => {
         expect(get(list).buttons.every(action => action.disabled)).toBe(true);
     });
 
+    it("shows only the latest result above health and keeps earlier actions in history", async () => {
+        const html = asset("index.html");
+        const panels = ["failurePanel", "latestImport", "healthPanel", "historyPanel"].map(id => html.indexOf(`id="${id}"`));
+        expect(panels).not.toContain(-1);
+        expect(panels).toEqual([...panels].sort((a, b) => a - b));
+        const { ui, get, fetch } = controls();
+        const latest = { ...run, id: "2", kind: "manual", imported: 2, failed: 0, status: "partial", retryable: 0,
+            issues: [{ ...paused, stage: "spotify" }] };
+        fetch.mockResolvedValueOnce(Response.json({ runs: [latest, run], deleted: [] }));
+        await ui.loadImports();
+        expect(get("latestImport").text).toMatch(/Latest import.*Partial.*Manual.*Created locally 2.*Failed 0.*1 Spotify error/);
+        expect(get("latestImport").buttons.map(button => button.text)).toEqual(["View episode"]);
+        expect(get("historyPanel").hidden).toBe(false);
+        expect(get("importHistory").children).toHaveLength(1);
+        expect(get("importHistory").text).toContain("Scheduled");
+        expect(get("importHistory").buttons.map(button => button.text)).toEqual(["Retry failed articles (1)"]);
+    });
+
+    it("restores keyboard focus when a new import moves a result into history", async () => {
+        const { ui, get, fetch, document } = controls();
+        fetch.mockResolvedValueOnce(Response.json({ runs: [run], deleted: [] }))
+            .mockResolvedValueOnce(Response.json({ runs: [{ ...run, id: "2" }, run], deleted: [] }));
+        await ui.loadImports();
+        const previous = get("latestImport").children[0];
+        document.activeElement = Object.assign(previous.buttons[0], { closest: () => previous });
+        await ui.loadImports();
+        expect(get("importHistory").buttons[0].focus).toHaveBeenCalledOnce();
+        expect(get("latestImport").buttons[0].focus).not.toHaveBeenCalled();
+    });
+
+    it("distinguishes no history, empty imports, blocked work and failures", async () => {
+        const { ui, get, fetch } = controls();
+        const empty = { ...run, found: 0, status: "completed", failed: 0, retryable: 0, issues: [] };
+        for (const [runs, expected] of [
+            [[], /Your next import/],
+            [[empty], /No new articles/],
+            [[{ ...empty, status: "partial", waiting: 2 }], /Waiting or paused.*No articles were ready.*2 waiting/],
+            [[{ ...empty, status: "failed", problem: "Check access" }], /Failed.*Check access/],
+        ] as const) {
+            fetch.mockResolvedValueOnce(Response.json({ runs, deleted: [] }));
+            await ui.loadImports();
+            expect(get("latestImport").text).toMatch(expected);
+            expect(get("historyPanel").hidden).toBe(true);
+            expect(get("importHistory").children).toHaveLength(0);
+        }
+    });
+
     it("separates unattempted counts from this run's failures and omits zero or missing counts", async () => {
         const { ui, get, fetch } = controls();
         const completed = { ...run, id: "2", status: "completed", imported: 2, failed: 0, retryable: 0, issues: [] };
         const runs = [{ ...completed, deferred: 5, waiting: 2, paused: 1 }, { ...run, waiting: 0 }];
         fetch.mockResolvedValueOnce(Response.json({ runs, deleted: [] }));
         await ui.loadImports();
-        const [current, previous] = get("importHistory").children;
+        const [current] = get("latestImport").children;
+        const [previous] = get("importHistory").children;
         expect(current.text).toContain("Completed");
-        expect(current.text).toContain("2 selected · 2 created · 0 failed");
+        expect(current.text).toMatch(/Selected 2.*Created locally 2.*Failed 0/);
         expect(current.text).toMatch(/Not attempted.*5 deferred.*limit.*2 waiting.*1 paused/);
         expect(current.buttons).toHaveLength(0);
         expect(previous.text).toContain("2 failed");

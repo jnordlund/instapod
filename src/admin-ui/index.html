@@ -92,6 +92,7 @@
       <ul id="failureList"></ul>
       <p class="form-help">Automatic retries wait 1 hour after the first failure and 6 hours after the second. After three failures, retry manually. Retry now overrides the wait and may incur charges.</p>
     </details>
+    <div id="latestImport"></div>
     <section class="card" id="healthPanel" aria-labelledby="healthHeading">
       <div class="history-heading">
         <h2 id="healthHeading" tabindex="-1">System health</h2>
@@ -118,8 +119,8 @@
       <p class="form-help">Automatic imports skip these articles. Re-import creates local audio and an RSS entry from Instapaper. Existing Spotify copies stay unchanged.</p>
       <ul id="deletedList"></ul>
     </details>
-    <section class="card" aria-labelledby="historyHeading">
-      <h2 id="historyHeading">Import history</h2>
+    <section class="card" id="historyPanel" aria-labelledby="historyHeading" hidden>
+      <h2 id="historyHeading">Earlier imports</h2>
       <ol id="importHistory"></ol>
     </section>
   </div>
