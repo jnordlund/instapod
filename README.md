@@ -99,7 +99,7 @@ Use **Change narration voice** to rebuild a single episode using the current TTS
 - **Episodes** handles Spotify failures and capacity approvals separately so you can reuse the saved MP3.
 - **Imports → Deleted episodes → Re-import** recreates a local episode from its Instapaper bookmark. It can incur processing charges and leaves Spotify unchanged. The bookmark must still be readable. Failed re-imports stay in the deleted list for another attempt.
 
-Deletion removes the MP3 and RSS entry after the five-second undo window. Instapod keeps the bookmark ID and metadata in `state.json` so automatic imports skip it. The history and deletion records begin with this version. Backups can contain private article links and titles.
+After confirming deletion of an episode or an unreferenced MP3, you have ten seconds to select **Undo**. Switching admin tabs during the countdown cancels deletion. Episode deletion removes the local MP3 and RSS entry and leaves Spotify unchanged. Instapod keeps the bookmark ID and metadata in `state.json` so automatic imports skip it. The history and deletion records begin with this version. Backups can contain private article links and titles.
 
 ### Limit import costs
 

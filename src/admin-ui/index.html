@@ -810,13 +810,14 @@
     </div>
   </form>
 </dialog>
-<dialog id="audioDeleteDialog" aria-labelledby="audioDeleteHeading" aria-describedby="audioDeleteName audioDeleteWarning">
-  <h2 id="audioDeleteHeading">Delete this MP3?</h2>
+<dialog id="audioDeleteDialog" aria-labelledby="audioDeleteHeading" aria-describedby="audioDeleteName audioDeleteWarning audioDeleteHint">
+  <h2 id="audioDeleteHeading"></h2>
   <p><bdi id="audioDeleteName"></bdi></p>
-  <div class="form-help" id="audioDeleteWarning">Library backups skip unreferenced files. You have 10 seconds to undo before this file is permanently deleted.</div>
+  <div class="form-help" id="audioDeleteWarning"></div>
+  <p id="audioDeleteHint"></p>
   <form method="dialog">
     <button class="btn btn-ghost" value="cancel" autofocus>Cancel</button>
-    <button class="btn btn-danger" value="delete">Delete MP3</button>
+    <button class="btn btn-danger" id="audioDeleteConfirm" value="delete"></button>
   </form>
 </dialog>
 <dialog id="spotifyReview" aria-labelledby="spotifyReviewHeading" aria-describedby="spotifyReviewText">

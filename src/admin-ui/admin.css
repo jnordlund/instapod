@@ -850,7 +850,14 @@ header h1 {
 .episode-panel strong { display: block; color: var(--text); font-weight: 600; }
 .episode-panel pre { white-space: pre-wrap; font: inherit; }
 .episode-panel button { border: 1px solid var(--border); padding: 0 12px; color: var(--text); }
-.episode-panel .episode-confirm { color: var(--danger-text); }
+#audioDeleteDialog .btn { min-height: 44px; }
+#audioFiles .audio-undo { color: var(--accent-text); }
+.episode-undo [role="timer"] { color: var(--warning); }
+.episode-undo button, #audioFiles .audio-undo {
+  min-height: 44px;
+  padding-inline: 16px;
+  background: var(--accent-soft);
+}
 .episode-panel .episode-save { color: var(--accent-text); }
 .episode-title-input {
   flex: 1 1 220px;
@@ -934,9 +941,9 @@ body { padding-bottom: var(--player-space, 0px); }
 @media (hover: hover) and (pointer: fine) {
   :is(.episode-play, #filteredPlayback):hover span { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
   .episode-more:hover { background: var(--accent-soft); color: var(--accent-text); }
-  .episode-delete:enabled:hover, .episode-confirm:enabled:hover { background: var(--danger-soft); color: var(--danger-text); }
+  .episode-delete:enabled:hover { background: var(--danger-soft); color: var(--danger-text); }
   .episode-review:hover { background: var(--warning-soft); }
-  .episode-panel button:enabled:not(.episode-confirm, .episode-delete):hover { background: var(--surface2); }
+  .episode-panel button:enabled:not(.episode-delete):hover { background: var(--surface2); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .episode-list button:not(:focus-visible) { transition: transform 125ms cubic-bezier(.23, 1, .32, 1); }

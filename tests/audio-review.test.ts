@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { afterEach, expect, it, vi } from "vitest";
 
-const script = readFileSync(new URL("../src/admin-ui/audio-review.js", import.meta.url), "utf8");
+const admin = readFileSync(new URL("../src/admin-ui/admin.js", import.meta.url), "utf8");
+const shared = admin.slice(admin.indexOf("const audioDeleteDialog"), admin.indexOf("async function confirmEpisodeDelete"));
+const script = shared + readFileSync(new URL("../src/admin-ui/audio-review.js", import.meta.url), "utf8");
 const file = { filename: "<private> låt.mp3", bytes: 42, modifiedAt: "2026-12-20T08:30:00Z", reviewId: "first" };
 
 // Only the DOM used by the review panel. Run its real event handlers with a controlled clock.
@@ -68,6 +70,8 @@ function panel() {
         const dialog = get("audioDeleteDialog");
         expect(dialog.open).toBe(true);
         expect(get("audioDeleteName").textContent).toBe(file.filename);
+        expect(get("audioDeleteConfirm").textContent).toBe("Delete MP3");
+        expect(get("audioDeleteHint").textContent).toContain("10 seconds");
         dialog.close(value);
         await pending;
     }
@@ -92,11 +96,14 @@ it("loads audio only on demand and keeps the same playing element across health 
 });
 
 it("sends no request after canceling the dialog or using Undo during a poll", async () => {
-    const { confirm, refresh, remove, apiFetch } = panel();
+    const { confirm, refresh, remove, apiFetch, row } = panel();
     await confirm("cancel");
     await vi.advanceTimersByTimeAsync(11000);
     await confirm();
+    const timer = row.children[0].children[2];
+    expect(timer.textContent).toBe("Deleting in 10 s");
     await vi.advanceTimersByTimeAsync(9000);
+    expect(timer.textContent).toBe("Deleting in 1 s");
     refresh();
     expect(remove.textContent).toBe("Undo");
     await remove.click();
