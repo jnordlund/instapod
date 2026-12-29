@@ -994,12 +994,40 @@ body { padding-bottom: var(--player-space, 0px); }
 
 .log-toolbar {
   display: flex;
+  flex-wrap: wrap;
+  min-height: 36px;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
+.log-heading h2 { margin: 0; }
+.log-toolbar button { min-height: 36px; }
+.log-toolbar label {
+  display: flex;
+  gap: 6px;
+  min-height: 36px;
+  align-items: center;
+  font-size: .86rem;
+  color: var(--text2);
+}
+.log-toolbar select {
+  font: inherit;
+  color: var(--text);
+  background: var(--input-bg);
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+.log-toolbar input { accent-color: var(--accent); }
+.log-toolbar label:first-child { margin-right: auto; }
+#logLatest[hidden] { display: none; }
+#logError:not(:empty) { margin-bottom: 10px; color: var(--danger-text); }
+.log-viewer:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.log-viewer > span { display: block; }
 .log-viewer {
+  position: relative;
+  overflow-anchor: none;
   margin: 0;
   padding: 14px;
   min-height: 220px;
