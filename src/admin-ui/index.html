@@ -29,43 +29,40 @@
     <div id="recoveryResult" role="status" aria-live="polite"></div>
   </details>
 
-  <!-- Status bar -->
   <div class="status-bar">
     <div class="stat">
       <div class="label">Episodes</div>
       <div class="value" id="episodeCount">—</div>
     </div>
-    <div class="stat" id="spotifyCapacity" hidden>
-      <div class="label capacity-heading">
-        Spotify episodes
-        <button class="capacity-refresh" aria-label="Refresh Spotify capacity" onclick="loadSpotifyCapacity()">↻</button>
-      </div>
-      <div class="value" id="spotifyCount" role="status">—</div>
-      <progress id="spotifyMeter" aria-label="Spotify episodes" hidden></progress>
-      <div class="form-help" id="spotifyCapacityNote"></div>
-    </div>
     <div class="stat">
       <div class="label">Last successful run</div>
       <div class="value" id="lastRun">—</div>
     </div>
-    <div class="stat">
-      <div class="label">Actions</div>
-      <div class="value">
-        <button class="btn btn-primary btn-sm" onclick="triggerPipeline()" id="triggerBtn" disabled>
-          ▶ Run Now
-        </button>
+    <div class="stat" id="spotifyCapacity" hidden>
+      <div class="capacity-heading">
+        <span class="label">Spotify</span>
+        <span class="value" id="spotifyCount" role="status">—</span>
+        <button class="capacity-refresh" aria-label="Refresh Spotify capacity" onclick="loadSpotifyCapacity()">↻</button>
       </div>
-      <div id="importStatus" class="form-help import-status" role="status">Checking import status…</div>
+      <progress id="spotifyMeter" aria-label="Spotify episodes" hidden></progress>
+      <div class="form-help" id="spotifyCapacityNote"></div>
+    </div>
+    <div class="run-actions">
+      <div class="form-help">
+        <span id="importStatus" role="status">Checking import status…</span>
+        <button type="button" id="reviewImport" onclick="switchTab('imports')" hidden>View imports</button>
+      </div>
+      <button type="button" class="btn btn-primary" onclick="triggerPipeline()" id="triggerBtn" disabled>Run Now</button>
     </div>
   </div>
 
   <!-- Tabs -->
-  <div class="tabs" role="tablist">
-    <button type="button" class="tab active" onclick="switchTab('episodes')">Episodes</button>
-    <button type="button" class="tab" onclick="switchTab('imports')">Imports</button>
-    <button type="button" class="tab" id="tabBtnSetup" onclick="switchTab('setup')" hidden>Setup</button>
-    <button type="button" class="tab" onclick="switchTab('config')">Configuration</button>
-    <button type="button" class="tab" onclick="switchTab('logs')">Logs</button>
+  <div class="tabs" role="tablist" aria-label="Admin" id="adminTabs">
+    <button type="button" class="tab active" id="tabBtnEpisodes" role="tab" aria-controls="tab-episodes" aria-selected="true" onclick="switchTab('episodes')">Episodes</button>
+    <button type="button" class="tab" id="tabBtnImports" role="tab" aria-controls="tab-imports" aria-selected="false" tabindex="-1" onclick="switchTab('imports')">Imports</button>
+    <button type="button" class="tab" id="tabBtnSetup" role="tab" aria-controls="tab-setup" aria-selected="false" tabindex="-1" onclick="switchTab('setup')" hidden>Setup</button>
+    <button type="button" class="tab" id="tabBtnConfig" role="tab" aria-controls="tab-config" aria-selected="false" tabindex="-1" onclick="switchTab('config')">Configuration</button>
+    <button type="button" class="tab" id="tabBtnLogs" role="tab" aria-controls="tab-logs" aria-selected="false" tabindex="-1" onclick="switchTab('logs')">Logs</button>
   </div>
 
   <div class="tab-content" id="tab-imports">
@@ -731,7 +728,7 @@
     <button class="btn btn-danger" value="delete">Delete &amp; upload</button>
   </form>
 </dialog>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-atomic="true"></div>
 
 <script>const ADMIN_DEFAULTS = {{adminDefaults}};</script>
 <script src="/admin/assets/admin.js"></script>

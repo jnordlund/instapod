@@ -12,13 +12,46 @@ let logEntries = [];
 let latestLogId = 0;
 
 // ── Tab switching ──
-function switchTab(name) {
-  document.querySelectorAll('.tab').forEach((t, i) => {
-    t.classList.toggle('active', t.textContent.toLowerCase().includes(name));
-  });
-  document.querySelectorAll('.tab-content').forEach(tc => {
-    tc.classList.toggle('active', tc.id === 'tab-' + name);
-  });
+// Manual activation avoids fetching imports and logs while arrowing past a tab.
+function navigateTabs(event) {
+  const tabs = [...event.currentTarget.querySelectorAll('[role="tab"]:not([hidden])')];
+  const index = tabs.indexOf(event.target);
+  if (index < 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+  let next;
+  switch (event.key) {
+    case 'Home': next = 0; break;
+    case 'End': next = tabs.length - 1; break;
+    case 'ArrowRight': next = (index + 1) % tabs.length; break;
+    case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+    default: return;
+  }
+  event.preventDefault();
+  tabs[next].focus();
+}
+
+function initTabs() {
+  const list = document.getElementById('adminTabs');
+  for (const tab of list.querySelectorAll('[role="tab"]')) {
+    const panel = document.getElementById(tab.getAttribute('aria-controls'));
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', tab.id);
+    panel.tabIndex = 0;
+  }
+  list.addEventListener('keydown', navigateTabs);
+}
+
+function switchTab(name, focus = true) {
+  const tabs = [...document.querySelectorAll('.tab')];
+  const selected = tabs.find(tab => !tab.hidden && tab.getAttribute('aria-controls') === 'tab-' + name);
+  if (!selected) return;
+  for (const tab of tabs) {
+    const active = tab === selected;
+    tab.classList.toggle('active', active);
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    document.getElementById(tab.getAttribute('aria-controls')).classList.toggle('active', active);
+  }
+  if (focus) selected.focus();
   if (name !== 'imports' && typeof closeAudioReview === 'function') closeAudioReview();
   if (name === 'logs') {
     loadLogs(true);
@@ -30,11 +63,13 @@ function switchTab(name) {
 }
 
 // ── Toast notifications ──
+let toastTimer;
 function showToast(msg, type = 'success', durationMs = 3000) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.className = 'toast ' + type + ' show';
-  setTimeout(() => el.classList.remove('show'), durationMs);
+  if (toastTimer !== undefined) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), durationMs);
 }
 
 // ── Format helpers ──
@@ -166,7 +201,7 @@ function renderOnboardingStatus(status) {
   updateRunControls();
 
   if (!initialTabApplied) {
-    switchTab(setupComplete ? 'episodes' : 'setup');
+    switchTab(setupComplete ? 'episodes' : 'setup', false);
     initialTabApplied = true;
   } else if (setupComplete && document.getElementById('tab-setup')?.classList.contains('active')) {
     switchTab('episodes');
@@ -181,11 +216,12 @@ function updateRunControls() {
     queued: 'Import queued.',
     running: 'Import running…',
     completed: 'Import completed.',
-    partial: 'Import incomplete. See Imports.',
-    failed: 'Import failed. See Imports or Logs.',
+    partial: 'Partial import.',
+    failed: 'Import failed.',
   }[importStatus] ?? 'Checking import status…';
   const status = document.getElementById('importStatus');
   if (status.textContent !== statusText) status.textContent = statusText;
+  document.getElementById('reviewImport').hidden = importStatus !== 'partial' && importStatus !== 'failed';
   const setupHint = document.getElementById('setupRunHint');
   const setupHintText = !onboardingStatus?.runnable ? 'Complete the required setup before running the pipeline.'
     : !busy && !onboardingStatus.firstRunComplete ? 'No episode yet. See Imports for the last check and any waiting articles.'
@@ -193,7 +229,7 @@ function updateRunControls() {
   if (setupHint.textContent !== setupHintText) setupHint.textContent = setupHintText;
   const label = startingImport ? 'Requesting import…'
     : importStatus === 'queued' ? 'Queued…'
-    : importStatus === 'running' ? 'Running…' : '▶ Run Now';
+    : importStatus === 'running' ? 'Running…' : 'Run Now';
   document.querySelectorAll('#tab-imports button').forEach(button => {
     if (!button.dataset.navigation && !button.dataset.audioReview) {
       button.disabled = !canRun || button.dataset.checking === 'true' || Number(button.dataset.retryAt) > Date.now();
@@ -2012,6 +2048,7 @@ async function doLogout() {
 }
 
 // ── Init ──
+initTabs();
 loadStatus();
 loadEpisodes();
 loadLogs(true);
