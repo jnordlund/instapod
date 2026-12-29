@@ -2124,6 +2124,7 @@ function openSubscription() {
 }
 
 subscribeDialog.addEventListener('close', () => {
+  for (const guide of subscribeDialog.querySelectorAll('details')) guide.open = false;
   feedCopyStatus.textContent = '';
   manualFeedUrl.value = '';
   document.getElementById('manualFeed').hidden = true;

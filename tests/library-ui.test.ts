@@ -70,6 +70,23 @@ describe("feed subscription", () => {
     const url = base + "/" + token + "/feed";
     const config = { server: { base_url: base + "/" }, feed_access: { enabled: true, token } };
 
+    it("explains where to paste the feed and resets app guidance when dismissed", () => {
+        const { ui, get, writeText } = library();
+        const dialog = get("subscribeDialog");
+        const guide = { open: true };
+        dialog.querySelectorAll = () => [guide];
+        ui.snapshot(config, url);
+        ui.openSubscription();
+        const help = html.split('id="subscribeDialog"')[1].split('</dialog>')[0];
+        expect(help).toContain("Follow a Show by URL");
+        expect(help).toContain("Search</strong> in Podcasts or Discover");
+        expect(help).toContain("Pocket Casts sends the link to its servers");
+        expect(help).not.toContain("href=");
+        dialog.close();
+        expect(guide.open).toBe(false);
+        expect(writeText).not.toHaveBeenCalled();
+    });
+
     it("copies the saved feed from Episodes while Configuration has a different draft", async () => {
         const { ui, get, writeText } = library();
         ui.snapshot(config, url);
