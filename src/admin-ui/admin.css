@@ -302,11 +302,23 @@ header h1 {
 .spotify-switch input:checked { background: var(--accent); }
 .spotify-switch input:checked::before { transform: translateX(15px); }
 .spotify-switch input:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-:is(#spotifyReview, #regenerateDialog, #audioDeleteDialog, #subscribeDialog) { margin: auto; width: min(440px, 92vw); padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); overflow-wrap: anywhere; box-shadow: var(--shadow-pop); }
-:is(#spotifyReview, #regenerateDialog, #audioDeleteDialog, #subscribeDialog)::backdrop { background: var(--backdrop); }
-:is(#spotifyReview, #regenerateDialog, #audioDeleteDialog, #subscribeDialog) h2 { font-size: 1.08rem; font-weight: 600; }
-:is(#spotifyReview, #regenerateDialog, #audioDeleteDialog, #subscribeDialog) p { margin: 12px 0; font-size: 0.9rem; }
-:is(#spotifyReview, #audioDeleteDialog, #subscribeDialog) form, .regenerate-actions { margin-top: 20px; display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+:is(#runReview, #spotifyReview, #regenerateDialog, #audioDeleteDialog, #subscribeDialog) { margin: auto; width: min(440px, 92vw); padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); overflow-wrap: anywhere; box-shadow: var(--shadow-pop); }
+:is(#runReview, #spotifyReview, #regenerateDialog, #audioDeleteDialog, #subscribeDialog)::backdrop { background: var(--backdrop); }
+:is(#runReview, #spotifyReview, #regenerateDialog, #audioDeleteDialog, #subscribeDialog) h2 { font-size: 1.08rem; font-weight: 600; }
+:is(#runReview, #spotifyReview, #regenerateDialog, #audioDeleteDialog, #subscribeDialog) p { margin: 12px 0; font-size: 0.9rem; }
+:is(#runReview, #spotifyReview, #audioDeleteDialog, #subscribeDialog) form, .regenerate-actions { margin-top: 20px; display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+#runScope {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  padding: 14px;
+  background: var(--surface2);
+  border-radius: 8px;
+  font-size: 0.88rem;
+}
+#runScope dt { color: var(--text2); }
+#runScope dd { margin: 0; font-weight: 500; }
+#runReview .btn { min-height: 44px; flex-grow: 1; }
 #regenerateNotice { color: var(--text2); }
 @media (max-width: 600px) {
   .spotify-limit { grid-template-columns: 1fr; }

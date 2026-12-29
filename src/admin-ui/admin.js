@@ -298,7 +298,8 @@ function updateRunControls() {
   if (setupHint.textContent !== setupHintText) setupHint.textContent = setupHintText;
   const label = startingImport ? 'Requesting import…'
     : importStatus === 'queued' ? 'Queued…'
-    : importStatus === 'running' ? 'Running…' : 'Run Now';
+    : importStatus === 'running' ? 'Running…'
+    : configHasChanges() ? 'Review & run' : 'Run Now';
   document.querySelectorAll('#tab-imports button').forEach(button => {
     if (!button.dataset.navigation && !button.dataset.audioReview) {
       const checking = button.dataset.checking === 'true';
@@ -313,7 +314,7 @@ function updateRunControls() {
   for (const id of ['triggerBtn', 'setupRunBtn']) {
     const btn = document.getElementById(id);
     if (btn.textContent.trim() !== label) btn.textContent = label;
-    btn.disabled = !canRun || dirty;
+    btn.disabled = !canRun || dirty || configFeedback.dataset.state === 'busy';
     btn.title = dirty ? 'Save your changes in Setup before importing'
       : onboardingStatus?.recovery ? 'Review Library recovery before importing'
       : onboardingStatus && !onboardingStatus.runnable ? 'Complete setup before running the pipeline' : '';
@@ -1265,7 +1266,30 @@ async function deleteEpisode(id) {
   }
 }
 
-async function triggerPipeline(path = '/api/trigger') {
+const runReview = document.getElementById('runReview');
+
+function reviewConfigDraft() {
+  runReview.close();
+  switchTab('config');
+  for (const [field, value] of savedFields) {
+    if (!field.id.startsWith('cfg-') || configFieldValue(field) === value) continue;
+    const details = field.closest('details');
+    if (details) details.open = true;
+    if (field.getClientRects().length && !field.disabled) {
+      field.focus();
+      field.scrollIntoView({ block: 'center' });
+      return;
+    }
+  }
+  document.getElementById('saveBtn').focus();
+}
+
+function runSavedConfig() {
+  runReview.close();
+  return triggerPipeline('/api/trigger', true);
+}
+
+async function triggerPipeline(path = '/api/trigger', useSaved = false) {
   if (onboardingStatus && !onboardingStatus.runnable) {
     showToast('Complete setup before running the pipeline', 'error');
     switchTab('setup');
@@ -1273,6 +1297,17 @@ async function triggerPipeline(path = '/api/trigger') {
     return;
   }
   if (startingImport || importStatus === 'queued' || importStatus === 'running') return;
+  if (path === '/api/trigger') {
+    if (setupHasChanges() || configFeedback.dataset.state === 'busy') return;
+    if (configHasChanges() && !useSaved) {
+      const tags = currentConfig.filters?.tags || [];
+      document.getElementById('runTags').textContent = tags.length
+        ? tags.map(tag => '“' + tag + '”').join(' or ') : 'All eligible articles';
+      document.getElementById('runLimit').textContent = (currentConfig.schedule?.max_articles_per_run ?? 10) + ' per run';
+      runReview.showModal();
+      return;
+    }
+  }
   startingImport = true;
   statusRequestVersion++;
   updateRunControls();
@@ -1900,6 +1935,7 @@ function updateConfigActions(message, state = '') {
   configFeedback.dataset.state = state || (changed ? 'dirty' : 'clean');
   const text = message || (changed ? 'Unsaved changes' : 'No changes');
   if (text !== configFeedback.textContent) configFeedback.textContent = text;
+  updateRunControls();
 }
 
 for (const name of ['input', 'change']) {

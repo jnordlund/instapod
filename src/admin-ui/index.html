@@ -61,6 +61,22 @@
     </div>
   </div>
 
+  <dialog id="runReview" aria-labelledby="runReviewHeading" aria-describedby="runReviewHelp runScope">
+    <h2 id="runReviewHeading">Run with saved settings?</h2>
+    <p id="runReviewHelp">You have unsaved changes in Configuration. This import will ignore them and may incur charges.</p>
+    <dl id="runScope">
+      <dt>Saved tags</dt>
+      <dd id="runTags"></dd>
+      <dt>Article limit</dt>
+      <dd id="runLimit"></dd>
+    </dl>
+    <form method="dialog">
+      <button class="btn btn-ghost" autofocus>Cancel</button>
+      <button type="button" class="btn btn-ghost" onclick="reviewConfigDraft()">Review changes</button>
+      <button type="button" class="btn btn-primary" onclick="runSavedConfig()">Run with saved settings</button>
+    </form>
+  </dialog>
+
   <audio id="episodeAudio" preload="none"></audio>
   <section id="episodePlayer" class="episode-playback" aria-label="Episode player" hidden>
     <button id="filteredPlayback" type="button" onclick="playEpisode(this)"><span></span><bdi></bdi></button>
