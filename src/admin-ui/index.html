@@ -562,13 +562,24 @@
           Upload new episodes to Spotify
           <input type="checkbox" id="cfg-spotify-enabled" role="switch">
         </label>
-        <div class="form-group">
-          <label for="cfg-spotify-show_id">Show ID or URI</label>
-          <input type="text" id="cfg-spotify-show_id" placeholder="spotify:show:...">
-        </div>
-        <div class="form-group">
-          <label for="cfg-spotify-new_show">New show title</label>
-          <input type="text" id="cfg-spotify-new_show" placeholder="Mina Artiklar">
+        <div class="form-grid spotify-destination">
+          <div class="form-group">
+            <label for="cfg-spotify-destination">Upload destination</label>
+            <select id="cfg-spotify-destination" aria-describedby="spotifyDestinationHelp" onchange="updateSpotifyDestination()">
+              <option value="latest">Most recent show</option>
+              <option value="existing">Specific show</option>
+              <option value="new">New show per upload</option>
+            </select>
+          </div>
+          <div class="form-group" id="spotifyShowId" hidden>
+            <label for="cfg-spotify-show_id">Show ID or URI</label>
+            <input type="text" id="cfg-spotify-show_id" aria-describedby="spotifyDestinationHelp" placeholder="spotify:show:…" autocapitalize="off" spellcheck="false">
+          </div>
+          <div class="form-group" id="spotifyNewShow" hidden>
+            <label for="cfg-spotify-new_show">New show title</label>
+            <input type="text" id="cfg-spotify-new_show" aria-describedby="spotifyDestinationHelp">
+          </div>
+          <div class="form-help" id="spotifyDestinationHelp" role="status"></div>
         </div>
         <div class="form-group">
           <label for="cfg-spotify-language">Language</label>

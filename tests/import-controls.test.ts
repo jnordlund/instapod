@@ -59,7 +59,7 @@ function controls() {
         onboardingStatus = { runnable: true };
         importStatus = "idle";
         ({ loadConfig, saveConfigForm, loadImports, saveSetupForm, discardConfig, updateConfigActions,
-           cfgFieldId, jumpToConfig, installSpotify, updateRunControls })
+           cfgFieldId, jumpToConfig, installSpotify, updateRunControls, updateSpotifyDestination, buildConfigFormUpdate })
     `).runInNewContext({
         document, fetch, confirm, Date, setTimeout: vi.fn(), ADMIN_DEFAULTS: { DEFAULT_OPENAI_TTS, TTS_VOICE_SUGGESTIONS },
     });
@@ -145,6 +145,87 @@ describe("configuration controls", () => {
         expect(ui.cfgFieldId("spotify_upload.cli_path")).toBe("cfg-spotify-cli_path");
         expect(ui.cfgFieldId("feed_access.token")).toBe("cfg-feed-access-token");
         expect(ui.cfgFieldId("tts.openai.model")).toBe("cfg-tts-openai-model");
+    });
+});
+
+describe("Spotify upload destination", () => {
+    async function destination(spotify_upload = {}) {
+        const { ui, get, fetch, confirm } = controls();
+        const selector = get("cfg-spotify-destination");
+        const id = get("cfg-spotify-show_id");
+        const title = get("cfg-spotify-new_show");
+        get("tab-config").querySelectorAll = selectorText => selectorText.includes("cfg-") ? [selector, id, title] : [];
+        const settings = { spotify_upload, schedule: { max_articles_per_run: 10 } };
+        fetch.mockResolvedValueOnce(Response.json(settings));
+        await ui.loadConfig();
+        fetch.mockClear();
+        function choose(mode: string) {
+            selector.value = mode;
+            ui.updateSpotifyDestination();
+            ui.updateConfigActions();
+        }
+        return { ui, get, fetch, confirm, selector, id, title, settings, choose };
+    }
+
+    it("keeps a legacy ID and title intact on unrelated saves, and only saves the chosen destination after edits", async () => {
+        const { ui, get, selector, title, id, choose } = await destination({ show_id: "spotify:show:abc", new_show: "Archive" });
+        const update = () => ui.buildConfigFormUpdate().spotify_upload;
+        expect(selector.value).toBe("existing");
+        expect(get("spotifyNewShow").hidden).toBe(true);
+        expect(update()).not.toHaveProperty("show_id");
+        expect(update()).not.toHaveProperty("new_show");
+        choose("new");
+        expect(get("spotifyDestinationHelp").text).toContain("separate show");
+        expect(get("spotifyShowId").hidden).toBe(true);
+        title.value = "Daily";
+        expect(update()).toMatchObject({ show_id: "", new_show: "Daily" });
+        choose("existing");
+        expect(get("saveBtn").disabled).toBe(true);
+        expect(id.value).toBe("spotify:show:abc");
+        id.value = "target-2";
+        expect(update()).toMatchObject({ show_id: "target-2", new_show: "" });
+        choose("new");
+        expect(title.value).toBe("Daily");
+        choose("latest");
+        expect(update()).toMatchObject({ show_id: "", new_show: "" });
+    });
+
+    it("checks a saved ID when uploads are switched on", async () => {
+        const { ui, get, fetch, id } = await destination({ show_id: "spotify:show:", enabled: false });
+        Object.assign(get("cfg-spotify-enabled"), { checked: true });
+        await ui.saveConfigForm();
+        expect(fetch).not.toHaveBeenCalled();
+        expect(id.focus).toHaveBeenCalledOnce();
+    });
+
+    it("restores the saved destination and its field after discard", async () => {
+        const { ui, get, fetch, confirm, selector, id, title, settings, choose } = await destination({ new_show: "Daily" });
+        expect(selector.value).toBe("new");
+        choose("existing");
+        id.value = "other";
+        expect(get("saveBtn").disabled).toBe(false);
+        confirm.mockReturnValueOnce(true);
+        fetch.mockResolvedValueOnce(Response.json(settings));
+        await ui.discardConfig();
+        expect(selector.value).toBe("new");
+        expect(get("spotifyNewShow").hidden).toBe(false);
+        expect(title.value).toBe("Daily");
+        expect(id.value).toBe("");
+        expect(get("saveBtn").disabled).toBe(true);
+    });
+
+    it.each([
+        ["new", "  "], ["existing", ""], ["existing", "spotify:show:"], ["existing", "spotify:episode:abc"],
+    ])("stops a %s destination with input %j before saving", async (mode, value) => {
+        const { ui, get, fetch, selector, id, title, choose } = await destination();
+        expect(selector.value).toBe("latest");
+        choose(mode);
+        const field = mode === "new" ? title : id;
+        field.value = value;
+        await ui.saveConfigForm();
+        expect(fetch).not.toHaveBeenCalled();
+        expect(field.focus).toHaveBeenCalledOnce();
+        expect(get(field.id + "-error").text).toContain("Enter");
     });
 });
 

@@ -1251,6 +1251,57 @@ async function triggerPipeline(path = '/api/trigger') {
 }
 
 // ── Spotify onboarding ──
+function updateSpotifyDestination() {
+  const mode = getValue('cfg-spotify-destination');
+  const help = document.getElementById('spotifyDestinationHelp');
+  help.dataset.mode = mode;
+  help.textContent = {
+    latest: 'Spotify uses your most recent show or creates one if you have none.',
+    existing: 'All uploads go to the show with this ID or Spotify URI.',
+    new: 'Each upload creates a separate show, even with the same title. Choose “Specific show” to keep episodes together.',
+  }[mode];
+  for (const [choice, group, id] of [
+    ['existing', 'spotifyShowId', 'cfg-spotify-show_id'],
+    ['new', 'spotifyNewShow', 'cfg-spotify-new_show'],
+  ]) {
+    const field = document.getElementById(id);
+    document.getElementById(group).hidden = mode !== choice;
+    field.disabled = mode !== choice;
+    field.required = mode === choice;
+    if (field.disabled && field.getAttribute('aria-invalid')) setFieldError(field, '');
+  }
+}
+
+function spotifyDestinationUpdate() {
+  const mode = getValue('cfg-spotify-destination');
+  const showId = mode === 'existing' ? getValue('cfg-spotify-show_id').trim() : '';
+  // Older configurations can contain both fields. The ID wins. Leave the pair
+  // untouched on unrelated saves, even if a different title was tried and hidden.
+  if (showId && showId === currentConfig?.spotify_upload?.show_id?.trim()) return {};
+  return { show_id: showId, new_show: mode === 'new' ? getValue('cfg-spotify-new_show').trim() : '' };
+}
+
+function validateSpotifyDestination(spotify) {
+  const mode = getValue('cfg-spotify-destination');
+  const saved = currentConfig?.spotify_upload;
+  // Allow unrelated changes to a legacy configuration. Check the ID again
+  // when enabling uploads, even if the destination itself is unchanged.
+  if (spotify.show_id === undefined && (!spotify.enabled || saved?.enabled)) return true;
+  const showId = spotify.show_id ?? saved?.show_id?.trim() ?? '';
+  let field;
+  if (mode === 'existing' && !/^(?:spotify:show:)?[a-zA-Z0-9_-]+$/.test(showId)) {
+    field = document.getElementById('cfg-spotify-show_id');
+    setFieldError(field, 'Enter a show ID or a URI such as spotify:show:abc123.');
+  } else if (mode === 'new' && !spotify.new_show) {
+    field = document.getElementById('cfg-spotify-new_show');
+    setFieldError(field, 'Enter a title for each new show.');
+  }
+  if (!field) return true;
+  field.focus();
+  updateConfigActions('Check the Spotify upload destination.', 'error');
+  return false;
+}
+
 function updateSpotifyModeHelp() {
   const toggle = document.getElementById('cfg-spotify-auto_delete_oldest');
   const help = toggle.checked
@@ -1784,6 +1835,8 @@ function configFieldValue(field) {
 
 function configHasChanges(prefix = 'cfg-') {
   for (const [field, value] of savedFields) {
+    // Keep drafts while switching destinations, but ignore inactive fields.
+    if (field.disabled && field.id.startsWith('cfg-spotify-')) continue;
     if (field.id.startsWith(prefix) && configFieldValue(field) !== value) return true;
   }
   return false;
@@ -2004,6 +2057,9 @@ function populateForm(c) {
   setValue('cfg-spotify-language', c.spotify_upload?.language);
   setValue('cfg-spotify-show_id', c.spotify_upload?.show_id);
   setValue('cfg-spotify-new_show', c.spotify_upload?.new_show);
+  setValue('cfg-spotify-destination', c.spotify_upload?.show_id?.trim() ? 'existing'
+    : c.spotify_upload?.new_show?.trim() ? 'new' : 'latest');
+  updateSpotifyDestination();
   setValue('cfg-spotify-summary', c.spotify_upload?.summary);
   setValue('cfg-spotify-image_path', c.spotify_upload?.image_path);
   setChecked('cfg-spotify-wait_for_ready', c.spotify_upload?.wait_for_ready);
@@ -2342,8 +2398,7 @@ function buildConfigFormUpdate() {
     spotify_upload: {
       enabled: getChecked('cfg-spotify-enabled'),
       cli_path: getValue('cfg-spotify-cli_path') || 'save-to-spotify',
-      show_id: getValue('cfg-spotify-show_id').trim(),
-      new_show: getValue('cfg-spotify-new_show').trim(),
+      ...spotifyDestinationUpdate(),
       language: getValue('cfg-spotify-language') || currentConfig?.feed?.language || 'sv',
       summary: getValue('cfg-spotify-summary'),
       image_path: getValue('cfg-spotify-image_path') || undefined,
@@ -2383,6 +2438,7 @@ async function saveConfigForm() {
   if (configFeedback.dataset.state === 'busy') return;
   clearFieldErrors(configPanel);
   const update = buildConfigFormUpdate();
+  if (!validateSpotifyDestination(update.spotify_upload)) return;
   const limit = update.schedule.max_articles_per_run;
   if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
     const field = document.getElementById('cfg-schedule-max_articles_per_run');
