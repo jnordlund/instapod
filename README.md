@@ -355,7 +355,7 @@ Short setup:
 2. Use **Install CLI** if `save-to-spotify` is not already detected
 3. Use **Authenticate** and complete the browser login flow
 4. Enable **Upload new episodes to Spotify**
-5. Set `show_id` or `new_show`, then save the configuration
+5. Choose an **Upload destination** and save changes. **Most recent show** uses the latest show or creates one if needed. **Specific show** keeps episodes together using a show ID or URI. **New show per upload** creates a separate show for every episode, even when titles match.
 
 ![Spotify Upload settings with a 30-episode limit and automatic deletion turned off](assets/screenshots/admin-spotify.png)
 

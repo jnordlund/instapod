@@ -621,6 +621,14 @@ header h1 {
 .spotify-card .form-group label { font-size: 0.83rem; color: var(--text2); }
 .spotify-card .form-help { color: var(--muted); line-height: 1.5; }
 #spotifyCliPathHint:empty { display: none; }
+.spotify-destination { grid-column: 1 / -1; row-gap: 8px; }
+#spotifyDestinationHelp { grid-column: 1 / -1; margin: 0; }
+#spotifyDestinationHelp[data-mode="new"] {
+  padding: 10px 12px;
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-radius: 8px;
+}
 .spotify-advanced { grid-column: 1 / -1; border-top: 1px solid var(--border); padding-top: 10px; }
 .spotify-advanced summary { width: 100%; justify-content: space-between; padding: 0; color: var(--muted); }
 .spotify-advanced[open] svg { transform: rotate(180deg); }
