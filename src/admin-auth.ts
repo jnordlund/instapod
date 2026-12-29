@@ -276,16 +276,22 @@ function renderLoginPage(): string {
 ${authFontLinks()}
 <style>${authPageStyles()}</style>
 </head><body>
-<div class="auth-container">
+<main class="auth-container">
   <h1>Instapod</h1>
-  <p class="subtitle">Enter your admin password</p>
+  <p class="subtitle">Sign in to manage your podcast.</p>
   <form onsubmit="return doLogin(event)">
-    <input type="password" id="pw" placeholder="Password" autofocus required>
+    <label for="pw">Admin password</label>
+    <input type="password" id="pw" autocomplete="current-password" aria-describedby="error" autofocus required>
     <button type="submit" id="btn">Sign In</button>
-    <div id="error" class="error"></div>
+    <div id="error" class="error" role="alert"></div>
   </form>
-</div>
+</main>
 <script>
+const password = document.getElementById('pw');
+password.addEventListener('input', () => {
+  password.removeAttribute('aria-invalid');
+  document.getElementById('error').textContent = '';
+});
 async function doLogin(e) {
   e.preventDefault();
   const btn = document.getElementById('btn');
@@ -296,10 +302,18 @@ async function doLogin(e) {
     const r = await fetch('/api/admin/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: document.getElementById('pw').value })
+      body: JSON.stringify({ password: password.value })
     });
     if (r.ok) { window.location.href = '/admin'; }
-    else { const d = await r.json(); err.textContent = d.error || 'Login failed'; }
+    else {
+      const d = await r.json();
+      err.textContent = d.error || 'Login failed';
+      if (r.status === 401) {
+        password.setAttribute('aria-invalid', 'true');
+        password.focus();
+        password.select();
+      }
+    }
   } catch { err.textContent = 'Network error'; }
   btn.disabled = false; btn.textContent = 'Sign In';
 }
@@ -315,24 +329,37 @@ function renderSetupPage(): string {
 ${authFontLinks()}
 <style>${authPageStyles()}</style>
 </head><body>
-<div class="auth-container">
+<main class="auth-container">
   <h1>Instapod</h1>
   <p class="subtitle">Set an admin password to get started.</p>
   <form onsubmit="return doSetup(event)">
-    <input type="password" id="pw" placeholder="Choose a password" autofocus required minlength="4">
-    <input type="password" id="pw2" placeholder="Confirm password" required minlength="4">
+    <label for="pw">New password</label>
+    <span id="hint">Use at least 4 characters.</span>
+    <input type="password" id="pw" autocomplete="new-password" aria-describedby="hint" autofocus required minlength="4">
+    <label for="pw2">Confirm password</label>
+    <input type="password" id="pw2" autocomplete="new-password" aria-describedby="error" required minlength="4">
     <button type="submit" id="btn">Set Password</button>
-    <div id="error" class="error"></div>
+    <div id="error" class="error" role="alert"></div>
   </form>
-</div>
+</main>
 <script>
+const confirmation = document.getElementById('pw2');
+document.querySelector('form').addEventListener('input', () => {
+  confirmation.removeAttribute('aria-invalid');
+  document.getElementById('error').textContent = '';
+});
 async function doSetup(e) {
   e.preventDefault();
   const pw = document.getElementById('pw').value;
-  const pw2 = document.getElementById('pw2').value;
   const btn = document.getElementById('btn');
   const err = document.getElementById('error');
-  if (pw !== pw2) { err.textContent = 'Passwords do not match'; return; }
+  if (pw !== confirmation.value) {
+    err.textContent = 'Passwords do not match. Enter the same password in both fields.';
+    confirmation.setAttribute('aria-invalid', 'true');
+    confirmation.focus();
+    confirmation.select();
+    return;
+  }
   btn.disabled = true; btn.textContent = 'Setting up...';
   err.textContent = '';
   try {
@@ -358,10 +385,11 @@ function render403Page(ip: string): string {
 ${authFontLinks()}
 <style>${authPageStyles()}</style>
 </head><body>
-<div class="auth-container">
+<main class="auth-container">
   <h1>Access denied</h1>
   <p class="subtitle">Your IP <code>${ip}</code> is not in the allowed list.</p>
-</div>
+  <p class="help">Connect from an allowed network or ask your Instapod administrator to review access for this address.</p>
+</main>
 </body></html>`;
 }
 
@@ -435,14 +463,18 @@ h1 {
   margin-bottom: 6px;
 }
 .subtitle { color: var(--text2); margin-bottom: 22px; font-size: 0.9rem; line-height: 1.45; }
-form { display: flex; flex-direction: column; gap: 12px; }
+form { display: flex; flex-direction: column; gap: 8px; }
+label { font-size: 0.9rem; font-weight: 500; }
+input + label { margin-top: 8px; }
+#hint, .help { font-size: 0.85rem; line-height: 1.5; color: var(--text2); }
+input[aria-invalid="true"] { border-color: var(--danger); }
 input {
   padding: 11px 13px;
   background: var(--input-bg);
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--text);
-  font-size: 0.92rem;
+  font-size: 1rem;
   outline: none;
   font-family: inherit;
   transition: border-color 150ms ease;
@@ -450,6 +482,7 @@ input {
 input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
 button {
   margin-top: 4px;
+  min-height: 44px;
   padding: 11px 16px;
   background: var(--accent);
   border: none;
@@ -463,9 +496,9 @@ button {
 }
 button:hover { background: var(--accent-hover); }
 button:disabled { opacity: 0.55; cursor: default; }
-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .error { color: var(--danger); font-size: 0.84rem; min-height: 1.2em; }
-code { background: var(--surface2); padding: 2px 6px; border-radius: 4px; font-size: 0.85rem; }
+code { overflow-wrap: anywhere; background: var(--surface2); padding: 2px 6px; border-radius: 4px; font-size: 0.85rem; }
 @media (prefers-reduced-motion: reduce) {
   input, button { transition: none; }
 }
