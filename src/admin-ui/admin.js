@@ -748,6 +748,8 @@ function showFieldErrors(data, findFieldId) {
   const remaining = [...(data.formErrors || [])];
   const fields = Object.entries(data.fieldErrors || {}).flatMap(([path, message]) => {
     const field = document.getElementById(findFieldId(path));
+    const advanced = field?.closest('details');
+    if (advanced) advanced.open = true;
     if (!field || !field.getClientRects().length) {
       remaining.push(path + ': ' + message);
       return [];
@@ -769,7 +771,10 @@ const setupPanel = document.getElementById('tab-setup');
 const configPanel = document.getElementById('tab-config');
 const ttsSettings = document.getElementById('tts-settings');
 const setupFieldId = path => 'setup-' + path.replaceAll('.', '-');
-const cfgFieldId = path => 'cfg-' + path.replaceAll('.', '-');
+function cfgFieldId(path) {
+  if (path === 'admin.allowed_cidrs') return 'cfg-admin-cidrs';
+  return 'cfg-' + path.replace(/^spotify_upload\./, 'spotify.').replace(/^feed_access\./, 'feed.access.').replaceAll('.', '-');
+}
 setupPanel.addEventListener('input', clearEditedFieldError);
 configPanel.addEventListener('input', clearEditedFieldError);
 
@@ -1200,7 +1205,14 @@ async function installSpotify() {
     const result = await r.json();
     if (r.ok && result.ok) {
       showToast(shouldUpdate ? 'Save to Spotify updated' : 'Save to Spotify installed');
-      if (!shouldUpdate) await loadConfig();
+      // Installation only changes the CLI path. Keep unrelated drafts on both forms.
+      if (!shouldUpdate && result.cliPath && currentConfig) {
+        const path = document.getElementById('cfg-spotify-cli_path');
+        if (path.value === savedFields.get(path)) path.value = result.cliPath;
+        savedFields.set(path, result.cliPath);
+        currentConfig.spotify_upload = { ...currentConfig.spotify_upload, cli_path: result.cliPath };
+        updateConfigActions();
+      }
       await loadSpotifyStatus();
     } else {
       setSpotifyVersionDetail(result.error || result.stderr || 'Unknown error', 'error');
@@ -1502,22 +1514,120 @@ ttsSettings.addEventListener('input', event => {
   updateTtsVoiceSuggestions();
 });
 
+const configMenu = document.getElementById('configMenu');
+const configSections = document.getElementById('configSections');
+const configFeedback = document.getElementById('configFeedback');
+const savedFields = new Map();
+
+function jumpToConfig(headingId) {
+  configMenu.setAttribute('aria-expanded', 'false');
+  if (!configPanel.classList.contains('active')) switchTab('config');
+  const heading = document.getElementById(headingId);
+  heading.focus({ preventScroll: true });
+  heading.scrollIntoView({ block: 'start' });
+}
+
+configMenu.addEventListener('click', () => {
+  configMenu.setAttribute('aria-expanded', String(configMenu.getAttribute('aria-expanded') !== 'true'));
+});
+configSections.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (button) jumpToConfig(button.getAttribute('aria-controls'));
+});
+configPanel.addEventListener('focusin', event => {
+  if (event.target.closest('.card') && event.target.matches(':focus-visible')) {
+    event.target.scrollIntoView({ block: 'nearest' });
+  }
+});
+configPanel.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && configMenu.getAttribute('aria-expanded') === 'true') {
+    configMenu.setAttribute('aria-expanded', 'false');
+    configMenu.focus();
+  }
+});
+for (const name of ['click', 'focusin']) {
+  document.addEventListener(name, event => {
+    if (configMenu.getAttribute('aria-expanded') === 'true' && !configMenu.parentElement.contains(event.target)) {
+      configMenu.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
+
+function configFieldValue(field) {
+  return field.type === 'checkbox' ? field.checked : field.value;
+}
+
+function configHasChanges(prefix = 'cfg-') {
+  for (const [field, value] of savedFields) {
+    if (field.id.startsWith(prefix) && configFieldValue(field) !== value) return true;
+  }
+  return false;
+}
+
+function updateConfigActions(message, state = '') {
+  const changed = configHasChanges();
+  const busy = state === 'busy';
+  document.getElementById('saveBtn').disabled = busy || !changed;
+  const discard = document.getElementById('discardConfigBtn');
+  discard.disabled = busy || (!changed && state !== 'error');
+  discard.textContent = changed || state !== 'error' ? 'Discard' : 'Reload';
+  configFeedback.dataset.state = state || (changed ? 'dirty' : 'clean');
+  const text = message || (changed ? 'Unsaved changes' : 'No changes');
+  if (text !== configFeedback.textContent) configFeedback.textContent = text;
+}
+
+for (const name of ['input', 'change']) {
+  configPanel.addEventListener(name, event => {
+    if (savedFields.has(event.target)) updateConfigActions();
+  });
+}
+
+// The two editors share a server document. Refreshing it repopulates both forms.
+function setEditorsBusy(busy) {
+  setupPanel.inert = busy;
+  for (const control of configPanel.querySelectorAll('.card, .config-actions button')) control.inert = busy;
+}
+
+async function discardConfig() {
+  if (configHasChanges('setup-')) {
+    if (!confirm('Discard all unsaved changes in Configuration and Setup?')) return;
+  } else if (configHasChanges() && !confirm('Discard all unsaved configuration changes?')) return;
+  updateConfigActions('Reloading…', 'busy');
+  if (await loadConfig()) updateConfigActions('Settings reloaded', 'saved');
+}
+
 async function loadConfig() {
+  setEditorsBusy(true);
   try {
     const r = await apiFetch('/api/config');
+    if (!r.ok) throw new Error('Failed to load configuration');
     currentConfig = await r.json();
+    clearFieldErrors(configPanel);
+    clearFieldErrors(setupPanel);
+    document.getElementById('setupSaveResult').textContent = '';
     populateForm(currentConfig);
+    savedFields.clear();
+    for (const field of setupPanel.querySelectorAll('input')) savedFields.set(field, field.value);
+    for (const field of configPanel.querySelectorAll('[id^="cfg-"]:is(input, select, textarea)')) {
+      savedFields.set(field, configFieldValue(field));
+    }
+    updateConfigActions();
     loadSpotifyCapacity();
     return currentConfig;
   } catch (e) {
-    showToast('Failed to load config', 'error');
+    updateConfigActions('Could not load configuration.', 'error');
+    document.getElementById('setupSaveResult').textContent = 'Could not load settings. Retry in Configuration.';
+    showToast('Could not load settings. Retry in Configuration.', 'error');
     return null;
+  } finally {
+    setEditorsBusy(false);
   }
 }
 
 function resetTranslationPrompts() {
   setValue('cfg-translation-title_prompt', DEFAULT_TITLE_PROMPT);
   setValue('cfg-translation-text_prompt', DEFAULT_TEXT_PROMPT);
+  updateConfigActions();
   showToast('Prompts reset to defaults (not yet saved)');
 }
 
@@ -1740,6 +1850,7 @@ function generateFeedAccessToken() {
   setValue('cfg-feed-access-token', token);
   setChecked('cfg-feed-access-enabled', true);
   updateFeedAccessPreview();
+  updateConfigActions();
   showToast('New feed token generated. After saving, update podcast player subscriptions; current feed URLs will stop working.', 'warning', 7000);
 }
 
@@ -1789,6 +1900,7 @@ function buildSetupConfigUpdate() {
 }
 
 async function saveSetupForm() {
+  if (configHasChanges() && !confirm('Saving setup will discard unsaved changes in Configuration. Continue?')) return;
   const btn = document.getElementById('setupSaveBtn');
   const result = document.getElementById('setupSaveResult');
   clearFieldErrors(setupPanel);
@@ -1796,11 +1908,12 @@ async function saveSetupForm() {
   btn.innerHTML = '<span class="spinner"></span> Saving...';
   btn.disabled = true;
   try {
+    setEditorsBusy(true);
     const r = await apiFetch('/api/config', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(buildSetupConfigUpdate()),
-    });
+    }).finally(() => setEditorsBusy(false));
     if (r.ok) {
       showToast('Setup saved');
       await loadConfig();
@@ -1968,7 +2081,7 @@ function buildConfigFormUpdate() {
 }
 
 async function saveConfigForm() {
-  const btn = document.getElementById('saveBtn');
+  if (configFeedback.dataset.state === 'busy') return;
   clearFieldErrors(configPanel);
   const update = buildConfigFormUpdate();
   const limit = update.schedule.max_articles_per_run;
@@ -1976,11 +2089,12 @@ async function saveConfigForm() {
     const field = document.getElementById('cfg-schedule-max_articles_per_run');
     setFieldError(field, 'Enter a whole number from 1 to 500.');
     field.focus();
+    updateConfigActions('Check the article limit.', 'error');
     return;
   }
-  btn.innerHTML = '<span class="spinner"></span> Saving...';
-  btn.disabled = true;
-
+  if (configHasChanges('setup-') && !confirm('Saving configuration will discard unsaved changes in Setup. Continue?')) return;
+  updateConfigActions('Saving…', 'busy');
+  setEditorsBusy(true);
   try {
     const r = await apiFetch('/api/config', {
       method: 'PUT',
@@ -1988,26 +2102,28 @@ async function saveConfigForm() {
       body: JSON.stringify(update),
     });
     if (r.ok) {
-      showToast('Configuration saved');
       if (currentConfig?.spotify_upload?.cli_path !== update.spotify_upload.cli_path) loadSpotifyStatus();
-      await loadConfig();
+      if (await loadConfig()) updateConfigActions('Changes saved', 'saved');
+      else updateConfigActions('Saved, but could not reload settings.', 'error');
       await loadOnboardingStatus();
     } else {
       const data = await r.json().catch(() => ({}));
+      setEditorsBusy(false);
       const msg = showFieldErrors(data, cfgFieldId) || data.error || 'Failed to save';
-      showToast(msg, 'error');
+      updateConfigActions(msg, 'error');
     }
   } catch (e) {
-    showToast('Network error', 'error');
+    updateConfigActions('Could not save. Try again.', 'error');
   } finally {
-    btn.textContent = 'Save Configuration';
-    btn.disabled = false;
+    setEditorsBusy(false);
   }
 }
 
 // ── Logout ──
 async function doLogout() {
+  if (configHasChanges('') && !confirm('Log out and discard unsaved settings?')) return;
   await fetch('/api/admin/logout', { method: 'POST' });
+  savedFields.clear();
   window.location.href = '/admin';
 }
 
@@ -2017,6 +2133,9 @@ loadEpisodes();
 loadLogs(true);
 loadConfig().then(() => loadOnboardingStatus());
 loadSpotifyStatus();
+window.addEventListener('beforeunload', event => {
+  if (configHasChanges('')) event.preventDefault();
+});
 setInterval(loadStatus, 2000);
 setInterval(loadEpisodes, 5000);
 setInterval(() => { if (!document.hidden && currentConfig?.spotify_upload?.enabled) loadSpotifyCapacity(); }, 60000);

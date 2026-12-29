@@ -23,13 +23,15 @@ class Element {
     children: Element[] = [];
     classList = { contains: () => false, add() {}, remove() {} };
     focus = vi.fn();
+    scrollIntoView = vi.fn();
+    inert = false;
     getAttribute() { return null; }
     setAttribute() {}
     removeAttribute() {}
     pause() {}
     click?: () => void;
     addEventListener(type: string, handler: () => void) { if (type === "click") this.click = handler; }
-    querySelectorAll() { return []; }
+    querySelectorAll(_selector: string): Element[] { return []; }
     replaceChildren(...nodes: Element[]) { this.children = nodes; }
     append(...nodes: Element[]) { this.children.push(...nodes); }
     appendChild(node: Element) { this.append(node); }
@@ -55,12 +57,95 @@ function controls() {
         ${asset("imports.js")}
         onboardingStatus = { runnable: true };
         importStatus = "idle";
-        ({ loadConfig, saveConfigForm, loadImports })
+        ({ loadConfig, saveConfigForm, loadImports, saveSetupForm, discardConfig, updateConfigActions,
+           cfgFieldId, jumpToConfig, installSpotify })
     `).runInNewContext({
         document, fetch, confirm, setTimeout: vi.fn(), ADMIN_DEFAULTS: { DEFAULT_OPENAI_TTS, TTS_VOICE_SUGGESTIONS },
     });
     return { ui, get, fetch, confirm };
 }
+
+describe("configuration controls", () => {
+    it("gives every setting a label and maps every jump to a focusable heading", () => {
+        const panel = asset("index.html").split('id="tab-config"')[1].split('</div>\n</div>\n\n<dialog')[0];
+        const ids = [...panel.matchAll(/<(?:input|select|textarea) [^>]*id="([^"]+)"/g)];
+        expect(ids.length).toBeGreaterThan(40);
+        for (const [, id] of ids) {
+            expect(panel).toMatch(new RegExp('<label for="' + id + '"|<label[^>]*>[^<]*<input[^>]*id="' + id + '"'));
+        }
+        const jumps = [...panel.matchAll(/aria-controls="(\w+Heading)"/g)];
+        expect(jumps).toHaveLength(8);
+        const { ui, get } = controls();
+        for (const [, id] of jumps) {
+            expect(panel).toMatch(new RegExp('<h2 (?=[^>]*id="' + id + '")(?=[^>]*tabindex="-1")'));
+            ui.jumpToConfig(id);
+            expect(get(id).focus).toHaveBeenCalledOnce();
+            expect(get(id).scrollIntoView).toHaveBeenCalledOnce();
+        }
+    });
+
+    it("keeps a failed save editable, allows cancellation and locks both editors during discard", async () => {
+        const { ui, get, fetch, confirm } = controls();
+        const panel = get("tab-config");
+        const card = get("schedule");
+        panel.querySelectorAll = selector => selector.includes("cfg-") ? [get(limitId)] : selector.includes(".card") ? [card] : [];
+        const settings = { schedule: { max_articles_per_run: 12 } };
+        fetch.mockResolvedValueOnce(Response.json(settings));
+        await ui.loadConfig();
+        expect(get("saveBtn").disabled).toBe(true);
+        get(limitId).value = "24";
+        ui.updateConfigActions();
+        expect(get("configFeedback").text).toContain("Unsaved");
+        expect(get("saveBtn").disabled).toBe(false);
+        fetch.mockResolvedValueOnce(Response.json({ error: "Cannot write" }, { status: 500 }));
+        await ui.saveConfigForm();
+        expect(get("configFeedback").text).toContain("Cannot write");
+        expect(get("saveBtn").disabled).toBe(false);
+        await ui.discardConfig();
+        expect(confirm).toHaveBeenCalledOnce();
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(get(limitId).value).toBe("24");
+        confirm.mockReturnValueOnce(true);
+        fetch.mockResolvedValueOnce(Response.json(settings));
+        const discard = ui.discardConfig();
+        expect(card.inert && get("tab-setup").inert).toBe(true);
+        await discard;
+        expect(card.inert || get("tab-setup").inert).toBe(false);
+        expect(String(get(limitId).value)).toBe("12");
+        expect(get("saveBtn").disabled).toBe(true);
+    });
+
+    it("guards both editors and preserves unrelated changes during CLI installation", async () => {
+        const { ui, get, fetch, confirm } = controls();
+        const path = get("cfg-spotify-cli_path");
+        const username = get("setup-instapaper-username");
+        get("tab-setup").querySelectorAll = selector => selector === "input" ? [username] : [];
+        get("tab-config").querySelectorAll = selector => selector.includes("cfg-") ? [get(limitId), path] : [];
+        fetch.mockResolvedValueOnce(Response.json({ schedule: {}, spotify_upload: { cli_path: "old" } }));
+        await ui.loadConfig();
+        username.value = "draft";
+        get(limitId).value = "25";
+        await ui.saveConfigForm();
+        await ui.saveSetupForm();
+        expect(confirm).toHaveBeenCalledTimes(2);
+        expect(fetch).toHaveBeenCalledOnce();
+        fetch.mockResolvedValueOnce(Response.json({ ok: true, cliPath: "new" }))
+            .mockResolvedValueOnce(Response.json({ installed: true, cliPath: "new" }));
+        await ui.installSpotify();
+        expect(path.value).toBe("new");
+        expect(get(limitId).value).toBe("25");
+        expect(username.value).toBe("draft");
+        expect(get("configFeedback").text).toContain("Unsaved");
+    });
+
+    it("locates server validation errors in the matching configuration fields", () => {
+        const { ui } = controls();
+        expect(ui.cfgFieldId("admin.allowed_cidrs")).toBe("cfg-admin-cidrs");
+        expect(ui.cfgFieldId("spotify_upload.cli_path")).toBe("cfg-spotify-cli_path");
+        expect(ui.cfgFieldId("feed_access.token")).toBe("cfg-feed-access-token");
+        expect(ui.cfgFieldId("tts.openai.model")).toBe("cfg-tts-openai-model");
+    });
+});
 
 describe("import controls", () => {
     it("displays a service pause separately and asks before running a paid check", async () => {
