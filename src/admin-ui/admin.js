@@ -165,9 +165,22 @@ function setupHasChanges() {
   return Boolean(currentConfig && Array.from(setupPanel.querySelectorAll('input')).some(setupFieldChanged));
 }
 
-function updateSetupGuide() {
+function setupImportScope() {
+  const tags = currentConfig.filters?.tags || [];
+  const limit = currentConfig.schedule?.max_articles_per_run ?? 10;
+  let source = 'All eligible articles';
+  if (tags.length) {
+    source = tags.length > 3 || tags.join('').length > 48
+      ? 'Filtered by ' + tags.length + (tags.length === 1 ? ' tag' : ' tags')
+      : (tags.length === 1 ? 'Tag ' : 'Tags ') + tags.map(tag => '“' + tag + '”').join(' or ');
+  }
+  return source + ' · Up to ' + limit + ' per run';
+}
+
+function updateSetupGuide(advance = false) {
   if (!currentConfig || !onboardingStatus) return;
   const steps = onboardingStatus.steps || [];
+  document.getElementById('setupScope').textContent = setupImportScope();
   const next = document.getElementById('setupNext');
   let missing;
   for (const section of setupPanel.querySelectorAll('.setup-section')) {
@@ -176,22 +189,37 @@ function updateSetupGuide() {
     const changed = inputs.some(setupFieldChanged);
     const state = changed ? 'Unsaved' : saved ? 'Saved' : 'Incomplete';
     const badge = section.querySelector('summary span');
-    if (!badge.textContent && !changed) section.open = !saved;
+    // Set defaults once. Polls must leave manual and validation disclosures alone.
+    if (!badge.textContent && !changed) section.open = !saved && !missing;
     badge.textContent = state;
     missing ??= inputs.find(field => !field.value.trim());
   }
 
-  next.hidden = false;
+  const dirty = setupHasChanges();
+  const save = document.getElementById('setupSaveBtn');
+  if (!save.dataset.saving) save.textContent = missing ? 'Save progress' : 'Save setup';
+  next.hidden = dirty || onboardingStatus.runnable;
+  if (next.hidden) {
+    if (advance && !dirty) document.getElementById('setupRunBtn').focus();
+    return;
+  }
   if (missing) {
-    const label = missing.id === 'setup-translation-api_key' ? 'translation API key' : missing.labels[0].textContent;
-    next.textContent = 'Add ' + label;
-    next.onclick = () => {
+    const labels = {
+      'setup-instapaper-username': 'Instapaper username',
+      'setup-instapaper-password': 'Instapaper password',
+      'setup-translation-api_key': 'translation API key',
+      'setup-server-base_url': 'base URL',
+    };
+    next.textContent = 'Add ' + (labels[missing.id] || missing.labels[0].textContent);
+    const focusMissing = () => {
       missing.closest('details').open = true;
       missing.focus();
     };
-  } else if (setupHasChanges() || onboardingStatus.runnable) {
-    next.hidden = true;
-  } else if (steps.some(step => step.id === 'tts' && step.status !== 'complete')) {
+    next.onclick = focusMissing;
+    if (advance) focusMissing();
+    return;
+  }
+  if (steps.some(step => step.id === 'tts' && step.status !== 'complete')) {
     next.textContent = 'Configure narration';
     next.onclick = () => {
       switchTab('config');
@@ -205,6 +233,7 @@ function updateSetupGuide() {
       details.querySelector('summary').focus();
     };
   }
+  if (advance) next.focus();
 }
 
 function renderOnboardingStatus(status) {
@@ -215,6 +244,7 @@ function renderOnboardingStatus(status) {
   const setupTabBtn = document.getElementById('tabBtnSetup');
   if (setupTabBtn) setupTabBtn.hidden = setupComplete;
 
+  document.getElementById('setupHeading').textContent = status.runnable ? 'Create your first episode' : 'Set up your podcast';
   const required = (status.steps || []).filter(step => step.required);
   const completed = required.filter(step => step.status === 'complete').length;
   const progress = document.getElementById('setupProgress');
@@ -258,11 +288,10 @@ function updateRunControls() {
   const dirty = setupHasChanges();
   const ready = onboardingStatus?.runnable && !dirty;
   const save = document.getElementById('setupSaveBtn');
-  save.hidden = Boolean(ready);
+  save.hidden = !dirty;
   save.disabled = !dirty || save.dataset.saving === 'true';
   document.getElementById('setupRunBtn').hidden = !ready;
-  const setupHintText = dirty ? 'Save your changes before importing.'
-    : !ready ? 'You can save your progress at any time.'
+  const setupHintText = !ready ? 'Setup enables scheduled imports. Fees may apply.'
     : importStatus === 'completed' && !onboardingStatus.firstRunComplete
       ? 'No episode yet. Check Imports for waiting articles.'
       : statusText || 'Ready for your first import.';
@@ -1837,7 +1866,11 @@ async function discardConfig() {
     if (!confirm('Discard all unsaved changes in Configuration and Setup?')) return;
   } else if (configHasChanges() && !confirm('Discard all unsaved configuration changes?')) return;
   updateConfigActions('Reloading…', 'busy');
-  if (await loadConfig()) updateConfigActions('Settings reloaded', 'saved');
+  if (await loadConfig()) {
+    updateConfigActions('Settings reloaded', 'saved');
+    updateSetupGuide();
+    updateRunControls();
+  }
 }
 
 async function loadConfig() {
@@ -2172,6 +2205,11 @@ async function copyFeedUrl() {
   }
 }
 
+setupPanel.addEventListener('focusin', event => {
+  if (event.target.closest('.setup-section') && event.target.matches(':focus-visible')) {
+    event.target.scrollIntoView({ block: 'nearest' });
+  }
+});
 setupPanel.addEventListener('input', () => {
   updateSetupGuide();
   updateRunControls();
@@ -2230,10 +2268,7 @@ async function saveSetupForm() {
       showToast('Setup saved');
       await loadConfig();
       await loadOnboardingStatus();
-      if (setupPanel.classList.contains('active')) {
-        const next = document.getElementById('setupNext');
-        (next.hidden ? document.getElementById('setupRunBtn') : next).focus();
-      }
+      if (setupPanel.classList.contains('active')) updateSetupGuide(true);
     } else {
       const data = await r.json().catch(() => ({}));
       result.textContent = showFieldErrors(data, setupFieldId) || data.error || 'Failed to save setup.';
@@ -2241,9 +2276,12 @@ async function saveSetupForm() {
   } catch (e) {
     if (e.message !== 'auth') result.textContent = 'Network error. Try saving again.';
   } finally {
-    btn.textContent = 'Save setup';
     delete btn.dataset.saving;
     for (const field of fields) field.readOnly = false;
+    if (result.textContent && !setupPanel.querySelector('[aria-invalid="true"]')) {
+      result.scrollIntoView({ block: 'nearest' });
+    }
+    updateSetupGuide();
     updateRunControls();
   }
 }

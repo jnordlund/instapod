@@ -129,11 +129,10 @@
   <div class="tab-content" id="tab-setup">
     <div class="card setup-overview">
       <div>
-        <h2>Finish setup</h2>
+        <h2 id="setupHeading">Set up your podcast</h2>
         <div id="setupSummary" role="status">Checking setup…</div>
         <progress id="setupProgress" aria-labelledby="setupSummary"></progress>
       </div>
-      <button class="btn btn-primary" type="button" id="setupNext" hidden>Continue</button>
       <details id="setupDetails">
         <summary>Setup details</summary>
         <ul id="setupSteps"></ul>
@@ -141,7 +140,7 @@
       </details>
     </div>
 
-    <details class="card setup-section" data-step="instapaper" open>
+    <details class="card setup-section" data-step="instapaper">
       <summary>Connect Instapaper<span></span></summary>
       <div class="form-grid">
         <div class="form-group">
@@ -152,22 +151,25 @@
           <label for="setup-instapaper-password">Password</label>
           <input type="password" id="setup-instapaper-password" autocomplete="current-password">
         </div>
+        <p class="form-help setup-credentials" id="setupCredentialHelp">
+          <a href="https://www.instapaper.com/developers/overview/authentication" target="_blank" rel="noreferrer">Instapaper’s app settings</a> call these the client ID and client secret.
+        </p>
         <div class="form-group">
-          <label for="setup-instapaper-consumer_key">Consumer Key</label>
-          <input type="text" id="setup-instapaper-consumer_key">
+          <label for="setup-instapaper-consumer_key">Consumer key</label>
+          <input type="text" id="setup-instapaper-consumer_key" aria-describedby="setupCredentialHelp" spellcheck="false" autocapitalize="none">
         </div>
         <div class="form-group">
-          <label for="setup-instapaper-consumer_secret">Consumer Secret</label>
-          <input type="password" id="setup-instapaper-consumer_secret">
+          <label for="setup-instapaper-consumer_secret">Consumer secret</label>
+          <input type="password" id="setup-instapaper-consumer_secret" aria-describedby="setupCredentialHelp" autocomplete="off">
         </div>
         <div class="form-group full" style="align-items:flex-start;">
           <button type="button" class="btn btn-ghost btn-sm" onclick="testInstapaper()" id="setupInstapaperTestBtn">Test Instapaper</button>
-          <div class="form-help" id="setupInstapaperTestResult" role="status">Test the credentials above before saving.</div>
+          <div class="form-help" id="setupInstapaperTestResult" role="status"></div>
         </div>
       </div>
     </details>
 
-    <details class="card setup-section" data-step="translation" open>
+    <details class="card setup-section" data-step="translation">
       <summary>Configure translation<span></span></summary>
       <div class="form-grid">
         <div class="form-group">
@@ -193,7 +195,7 @@
       </div>
     </details>
 
-    <details class="card setup-section" data-step="feed" open>
+    <details class="card setup-section" data-step="feed">
       <summary>Publish the feed<span></span></summary>
       <div class="form-grid">
         <div class="form-group full">
@@ -222,11 +224,13 @@
 
     <div class="card setup-actions">
       <div>
+        <p id="setupScope"></p>
         <div id="setupRunHint" role="status">Checking setup…</div>
         <div class="field-error" id="setupSaveResult" role="alert"></div>
       </div>
-      <button class="btn btn-primary" onclick="saveSetupForm()" id="setupSaveBtn" disabled>Save setup</button>
-      <button class="btn btn-primary" onclick="triggerPipeline()" id="setupRunBtn" disabled hidden>Run Now</button>
+      <button class="btn btn-primary" type="button" id="setupNext" hidden>Continue</button>
+      <button class="btn btn-primary" onclick="saveSetupForm()" id="setupSaveBtn" aria-describedby="setupScope setupRunHint" disabled hidden>Save setup</button>
+      <button class="btn btn-primary" onclick="triggerPipeline()" id="setupRunBtn" aria-describedby="setupScope setupRunHint" disabled hidden>Run Now</button>
     </div>
   </div>
 
