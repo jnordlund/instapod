@@ -745,6 +745,17 @@ header h1 {
 #subscribeDialog .btn { min-height: 44px; }
 #feedAccessNotice { color: var(--text2); }
 #feedCopyStatus { font-size: 0.9rem; font-weight: 500; }
+.feed-guides { margin-top: 20px; font-size: 0.9rem; }
+.feed-guides details { border-top: 1px solid var(--border); }
+.feed-guides summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 12px 0;
+  color: var(--accent-text);
+  font-weight: 500;
+}
+.feed-guides summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+#subscribeDialog .feed-guides p { margin: 0 0 12px; }
 #manualFeed { margin-top: 12px; }
 #manualFeedUrl { min-width: 0; font-size: 1rem; }
 .library-tools :is(input, select) { min-width: 0; width: 100%; height: var(--target); }
