@@ -114,25 +114,22 @@
 
   <!-- Setup tab -->
   <div class="tab-content" id="tab-setup">
-    <div class="setup-hero">
-      <div class="setup-panel">
-        <h2>Finish first-run setup</h2>
-        <p id="setupSummary">Checking setup status...</p>
-        <div class="setup-actions">
-          <button class="btn btn-primary" onclick="saveSetupForm()" id="setupSaveBtn">Save setup</button>
-          <button class="btn btn-ghost" onclick="switchTab('config')">Advanced configuration</button>
-        </div>
-        <div class="field-error" id="setupSaveResult" role="alert"></div>
-        <div class="setup-blockers" id="setupBlockers"></div>
+    <div class="card setup-overview">
+      <div>
+        <h2>Finish setup</h2>
+        <div id="setupSummary" role="status">Checking setup…</div>
+        <progress id="setupProgress" aria-labelledby="setupSummary"></progress>
       </div>
-      <div class="setup-panel setup-progress">
-        <div class="big" id="setupProgressValue">—</div>
-        <div class="caption" id="setupProgressCaption">Required steps complete</div>
-      </div>
+      <button class="btn btn-primary" type="button" id="setupNext" hidden>Continue</button>
+      <details id="setupDetails">
+        <summary>Setup details</summary>
+        <ul id="setupSteps"></ul>
+        <ul id="setupBlockers"></ul>
+      </details>
     </div>
 
-    <div class="card">
-      <h2><span class="icon">1</span> Connect Instapaper</h2>
+    <details class="card setup-section" data-step="instapaper" open>
+      <summary>Connect Instapaper<span></span></summary>
       <div class="form-grid">
         <div class="form-group">
           <label for="setup-instapaper-username">Username</label>
@@ -152,13 +149,13 @@
         </div>
         <div class="form-group full" style="align-items:flex-start;">
           <button type="button" class="btn btn-ghost btn-sm" onclick="testInstapaper()" id="setupInstapaperTestBtn">Test Instapaper</button>
-          <div class="form-help" id="setupInstapaperTestResult" role="status">Add credentials, then test the connection.</div>
+          <div class="form-help" id="setupInstapaperTestResult" role="status">Test the credentials above before saving.</div>
         </div>
       </div>
-    </div>
+    </details>
 
-    <div class="card">
-      <h2><span class="icon">2</span> Configure translation</h2>
+    <details class="card setup-section" data-step="translation" open>
+      <summary>Configure translation<span></span></summary>
       <div class="form-grid">
         <div class="form-group">
           <label for="setup-translation-api_base">API Base URL</label>
@@ -181,15 +178,15 @@
           <div class="form-help" id="setupTranslationTestResult" role="status">Use any OpenAI-compatible chat completions API.</div>
         </div>
       </div>
-    </div>
+    </details>
 
-    <div class="card">
-      <h2><span class="icon">3</span> Publish the feed</h2>
+    <details class="card setup-section" data-step="feed" open>
+      <summary>Publish the feed<span></span></summary>
       <div class="form-grid">
         <div class="form-group full">
           <label for="setup-server-base_url">Base URL</label>
           <input type="url" id="setup-server-base_url" placeholder="https://pod.example.com" aria-describedby="setup-base-url-help">
-          <div class="form-help" id="setup-base-url-help">This is used to generate the public RSS and audio URLs.</div>
+          <div class="form-help" id="setup-base-url-help">Use the address your podcast app can reach for the feed and audio.</div>
         </div>
         <div class="form-group">
           <label for="setup-feed-title">Feed Title</label>
@@ -208,17 +205,15 @@
           <input type="text" id="setup-feed-language" placeholder="sv">
         </div>
       </div>
-    </div>
+    </details>
 
-    <div class="card">
-      <h2><span class="icon">4</span> Run the first import</h2>
-      <div id="setupSteps" class="setup-steps">
-        <div class="empty-state">Checking setup...</div>
+    <div class="card setup-actions">
+      <div>
+        <div id="setupRunHint" role="status">Checking setup…</div>
+        <div class="field-error" id="setupSaveResult" role="alert"></div>
       </div>
-      <div class="setup-actions">
-        <div class="form-help" id="setupRunHint">Complete the required setup before running the pipeline.</div>
-        <button class="btn btn-primary" onclick="triggerPipeline()" id="setupRunBtn" disabled>Run Now</button>
-      </div>
+      <button class="btn btn-primary" onclick="saveSetupForm()" id="setupSaveBtn" disabled>Save setup</button>
+      <button class="btn btn-primary" onclick="triggerPipeline()" id="setupRunBtn" disabled hidden>Run Now</button>
     </div>
   </div>
 

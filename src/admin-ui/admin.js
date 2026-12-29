@@ -120,49 +120,79 @@ async function apiFetch(url, opts = {}) {
   return r;
 }
 
-function stepMark(status) {
-  if (status === 'complete') return '✓';
-  if (status === 'blocked') return '!';
-  if (status === 'optional') return '·';
-  return '•';
+function setupFieldChanged(field) {
+  const [, group, key] = field.id.split('-');
+  return field.value !== (currentConfig[group]?.[key] ?? '');
+}
+
+function setupHasChanges() {
+  return Boolean(currentConfig && Array.from(setupPanel.querySelectorAll('input')).some(setupFieldChanged));
+}
+
+function updateSetupGuide() {
+  if (!currentConfig || !onboardingStatus) return;
+  const steps = onboardingStatus.steps || [];
+  const next = document.getElementById('setupNext');
+  let missing;
+  for (const section of setupPanel.querySelectorAll('.setup-section')) {
+    const saved = steps.some(step => step.id === section.dataset.step && step.status === 'complete');
+    const inputs = Array.from(section.querySelectorAll('input'));
+    const changed = inputs.some(setupFieldChanged);
+    const state = changed ? 'Unsaved' : saved ? 'Saved' : 'Incomplete';
+    const badge = section.querySelector('summary span');
+    if (!badge.textContent && !changed) section.open = !saved;
+    badge.textContent = state;
+    missing ??= inputs.find(field => !field.value.trim());
+  }
+
+  next.hidden = false;
+  if (missing) {
+    const label = missing.id === 'setup-translation-api_key' ? 'translation API key' : missing.labels[0].textContent;
+    next.textContent = 'Add ' + label;
+    next.onclick = () => {
+      missing.closest('details').open = true;
+      missing.focus();
+    };
+  } else if (setupHasChanges() || onboardingStatus.runnable) {
+    next.hidden = true;
+  } else if (steps.some(step => step.id === 'tts' && step.status !== 'complete')) {
+    next.textContent = 'Configure narration';
+    next.onclick = () => {
+      switchTab('config');
+      document.getElementById('cfg-tts-provider').focus();
+    };
+  } else {
+    next.textContent = 'Review setup issues';
+    next.onclick = () => {
+      const details = document.getElementById('setupDetails');
+      details.open = true;
+      details.querySelector('summary').focus();
+    };
+  }
 }
 
 function renderOnboardingStatus(status) {
   onboardingStatus = status;
 
-  const setupComplete = Boolean(status.recovery || (status.runnable && status.firstRunComplete));
+  const setupComplete = Boolean(status.recovery || (status.runnable && status.firstRunComplete && !setupHasChanges()));
   const setupTabBtn = document.getElementById('tabBtnSetup');
   if (setupTabBtn) setupTabBtn.hidden = setupComplete;
 
   const required = (status.steps || []).filter(step => step.required);
-  const completeRequired = required.filter(step => step.status === 'complete').length;
-  const progressValue = document.getElementById('setupProgressValue');
+  const completed = required.filter(step => step.status === 'complete').length;
+  const progress = document.getElementById('setupProgress');
+  progress.max = required.length;
+  progress.value = completed;
   const summary = document.getElementById('setupSummary');
-  const blockers = document.getElementById('setupBlockers');
-  const stepsEl = document.getElementById('setupSteps');
-
-  if (progressValue) progressValue.textContent = completeRequired + '/' + required.length;
-  if (summary) {
-    summary.textContent = status.runnable
-      ? status.firstRunComplete ? 'Your first episode has been created.' : 'Ready to import. No episode has been created yet.'
-      : 'Complete the required steps below before Instapod starts scheduled imports.';
-  }
-  if (blockers) {
-    blockers.innerHTML = status.blockingIssues && status.blockingIssues.length > 0
-      ? '<div>Blocking setup issues:</div><ul>' + status.blockingIssues.slice(0, 5).map(issue => '<li>' + escapeHtml(issue) + '</li>').join('') + '</ul>'
-      : '';
-  }
-  if (stepsEl) {
-    stepsEl.innerHTML = (status.steps || []).map(step => `
-      <div class="setup-step ${escapeHtml(step.status)}">
-        <div class="mark">${stepMark(step.status)}</div>
-        <div>
-          <div class="title">${escapeHtml(step.label)}</div>
-          <div class="detail">${escapeHtml(step.detail)}</div>
-        </div>
-      </div>
-    `).join('');
-  }
+  const message = completed + ' of ' + required.length + ' requirements met';
+  if (summary.textContent !== message) summary.textContent = message;
+  document.getElementById('setupSteps').innerHTML = required.map(step =>
+    '<li>' + escapeHtml(step.label) + ' · ' + (step.status === 'complete' ? 'Complete' : 'Incomplete') + '</li>'
+  ).join('');
+  document.getElementById('setupBlockers').innerHTML = (status.blockingIssues || []).map(issue =>
+    '<li>' + escapeHtml(issue) + '</li>'
+  ).join('');
+  updateSetupGuide();
   updateRunControls();
 
   if (!initialTabApplied) {
@@ -187,9 +217,17 @@ function updateRunControls() {
   const status = document.getElementById('importStatus');
   if (status.textContent !== statusText) status.textContent = statusText;
   const setupHint = document.getElementById('setupRunHint');
-  const setupHintText = !onboardingStatus?.runnable ? 'Complete the required setup before running the pipeline.'
-    : !busy && !onboardingStatus.firstRunComplete ? 'No episode yet. See Imports for the last check and any waiting articles.'
-    : statusText || 'You can run the pipeline again manually.';
+  const dirty = setupHasChanges();
+  const ready = onboardingStatus?.runnable && !dirty;
+  const save = document.getElementById('setupSaveBtn');
+  save.hidden = Boolean(ready);
+  save.disabled = !dirty || save.dataset.saving === 'true';
+  document.getElementById('setupRunBtn').hidden = !ready;
+  const setupHintText = dirty ? 'Save your changes before importing.'
+    : !ready ? 'You can save your progress at any time.'
+    : importStatus === 'completed' && !onboardingStatus.firstRunComplete
+      ? 'No episode yet. Check Imports for waiting articles.'
+      : statusText || 'Ready for your first import.';
   if (setupHint.textContent !== setupHintText) setupHint.textContent = setupHintText;
   const label = startingImport ? 'Requesting import…'
     : importStatus === 'queued' ? 'Queued…'
@@ -202,8 +240,9 @@ function updateRunControls() {
   for (const id of ['triggerBtn', 'setupRunBtn']) {
     const btn = document.getElementById(id);
     if (btn.textContent.trim() !== label) btn.textContent = label;
-    btn.disabled = !canRun;
-    btn.title = onboardingStatus?.recovery ? 'Review Library recovery before importing'
+    btn.disabled = !canRun || dirty;
+    btn.title = dirty ? 'Save your changes in Setup before importing'
+      : onboardingStatus?.recovery ? 'Review Library recovery before importing'
       : onboardingStatus && !onboardingStatus.runnable ? 'Complete setup before running the pipeline' : '';
   }
 }
@@ -748,6 +787,8 @@ function showFieldErrors(data, findFieldId) {
   const remaining = [...(data.formErrors || [])];
   const fields = Object.entries(data.fieldErrors || {}).flatMap(([path, message]) => {
     const field = document.getElementById(findFieldId(path));
+    const advanced = field?.closest('details');
+    if (advanced) advanced.open = true;
     if (!field || !field.getClientRects().length) {
       remaining.push(path + ': ' + message);
       return [];
@@ -1757,6 +1798,11 @@ async function copyFeedUrl() {
   }
 }
 
+setupPanel.addEventListener('input', () => {
+  updateSetupGuide();
+  updateRunControls();
+});
+
 function buildSetupConfigUpdate() {
   return {
     instapaper: {
@@ -1791,6 +1837,9 @@ function buildSetupConfigUpdate() {
 async function saveSetupForm() {
   const btn = document.getElementById('setupSaveBtn');
   const result = document.getElementById('setupSaveResult');
+  btn.dataset.saving = 'true';
+  const fields = setupPanel.querySelectorAll('input');
+  for (const field of fields) field.readOnly = true;
   clearFieldErrors(setupPanel);
   result.textContent = '';
   btn.innerHTML = '<span class="spinner"></span> Saving...';
@@ -1805,6 +1854,10 @@ async function saveSetupForm() {
       showToast('Setup saved');
       await loadConfig();
       await loadOnboardingStatus();
+      if (setupPanel.classList.contains('active')) {
+        const next = document.getElementById('setupNext');
+        (next.hidden ? document.getElementById('setupRunBtn') : next).focus();
+      }
     } else {
       const data = await r.json().catch(() => ({}));
       result.textContent = showFieldErrors(data, setupFieldId) || data.error || 'Failed to save setup.';
@@ -1812,8 +1865,10 @@ async function saveSetupForm() {
   } catch (e) {
     if (e.message !== 'auth') result.textContent = 'Network error. Try saving again.';
   } finally {
-    btn.innerHTML = 'Save setup';
-    btn.disabled = false;
+    btn.textContent = 'Save setup';
+    delete btn.dataset.saving;
+    for (const field of fields) field.readOnly = false;
+    updateRunControls();
   }
 }
 
