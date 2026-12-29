@@ -31,6 +31,7 @@ class Element {
     pause() {}
     click?: () => void;
     addEventListener(type: string, handler: () => void) { if (type === "click") this.click = handler; }
+    querySelector(_selector: string): Element | null { return null; }
     querySelectorAll(_selector: string): Element[] { return []; }
     replaceChildren(...nodes: Element[]) { this.children = nodes; }
     append(...nodes: Element[]) { this.children.push(...nodes); }
@@ -51,16 +52,16 @@ function controls() {
     const document = {
         getElementById: get, createElement: (tag: string) => new Element(tag), addEventListener() {},
         querySelectorAll: (selector: string) => selector === "#tab-imports button"
-            ? [...get("failureList").buttons, ...get("importHistory").buttons] : [],
+            ? [...get("providerList").buttons, ...get("failureList").buttons, ...get("importHistory").buttons] : [],
     };
     const ui = new Script(asset("admin.js").split("// ── Init ──")[0] + `
         ${asset("imports.js")}
         onboardingStatus = { runnable: true };
         importStatus = "idle";
         ({ loadConfig, saveConfigForm, loadImports, saveSetupForm, discardConfig, updateConfigActions,
-           cfgFieldId, jumpToConfig, installSpotify })
+           cfgFieldId, jumpToConfig, installSpotify, updateRunControls })
     `).runInNewContext({
-        document, fetch, confirm, setTimeout: vi.fn(), ADMIN_DEFAULTS: { DEFAULT_OPENAI_TTS, TTS_VOICE_SUGGESTIONS },
+        document, fetch, confirm, Date, setTimeout: vi.fn(), ADMIN_DEFAULTS: { DEFAULT_OPENAI_TTS, TTS_VOICE_SUGGESTIONS },
     });
     return { ui, get, fetch, confirm };
 }
@@ -148,6 +149,64 @@ describe("configuration controls", () => {
 });
 
 describe("import controls", () => {
+    it("puts the blockers first, with manual intervention followed by the earliest eligible retry", async () => {
+        const html = asset("index.html");
+        expect(html.indexOf('id="providerPanel"')).toBeLessThan(html.indexOf('id="healthPanel"'));
+        expect(html.indexOf('id="failurePanel"')).toBeLessThan(html.indexOf('id="healthPanel"'));
+        const { ui, get, fetch } = controls();
+        const waiting = (hour: number) => ({
+            ...paused, attempts: 1, title: "Waiting " + hour, nextRetryAt: "2030-07-14T1" + hour + ":00:00Z",
+        });
+        fetch.mockResolvedValueOnce(Response.json({ runs: [], deleted: [], failures: [waiting(5), paused, waiting(2)] }));
+        await ui.loadImports();
+        const [first, second, third] = get("failureList").children;
+        expect(first.text).toContain("Retry manually");
+        expect(second.text).toContain("Waiting 2");
+        expect(third.text).toContain("Waiting 5");
+    });
+
+    it("explains a timed service pause and enables the check when the wait ends without probing", async () => {
+        const { ui, get, fetch, confirm } = controls();
+        const now = Date.now();
+        const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+        try {
+            const retryAt = new Date(now + 12 * 60_000).toISOString();
+            const providers = [{ service: "translation", reason: "rate-limit", retryAt, deferred: 2 }];
+            fetch.mockResolvedValueOnce(Response.json({ providers, deleted: [], runs: [] }));
+            await ui.loadImports();
+            const check = get("providerList").buttons[0];
+            expect(get("providerList").text).toMatch(/Rate limited.*2 deferred.*Checks available from/);
+            expect(check.text).toBe("Check in 12 min");
+            expect(check.disabled).toBe(true);
+            clock.mockReturnValue(Date.parse(retryAt));
+            ui.updateRunControls();
+            expect(check.disabled).toBe(false);
+            expect(check.text).toBe("Check service");
+            expect(confirm).not.toHaveBeenCalled();
+            expect(fetch).toHaveBeenCalledOnce();
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it.each(["spotify", "approval"])("opens the matching episode from a %s issue without starting a retry", async stage => {
+        const { ui, get, fetch, confirm } = controls();
+        const issue = { ...paused, stage };
+        fetch.mockResolvedValueOnce(Response.json({ runs: [{ ...run, retryable: 0, issues: [issue] }], deleted: [] }));
+        const row = get("episode-a%2Fb");
+        const review = get("review");
+        row.querySelector = selector => selector === ".episode-review" ? review : null;
+        await ui.loadImports();
+        const [button] = get("importHistory").buttons;
+        expect(button.text).toBe("View episode");
+        expect(button.dataset).toHaveProperty("navigation", "true");
+        button.click!();
+        expect(review.focus).toHaveBeenCalledOnce();
+        expect(row.scrollIntoView).toHaveBeenCalledOnce();
+        expect(confirm).not.toHaveBeenCalled();
+        expect(fetch).toHaveBeenCalledOnce();
+    });
+
     it("displays a service pause separately and asks before running a paid check", async () => {
         const { ui, get, fetch, confirm } = controls();
         const entry = { service: "translation", reason: "credentials", retryAt: null, deferred: 10 };

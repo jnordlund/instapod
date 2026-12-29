@@ -17,7 +17,7 @@
   <header>
     <h1>Instapod</h1>
     <div style="display:flex;gap:10px;align-items:center;">
-      <button type="button" class="badge" id="statusBadge" onclick="switchTab('imports')" title="View system health in Imports">Checking…</button>
+      <button type="button" class="badge" id="statusBadge" onclick="switchTab('imports'); document.getElementById('healthHeading').focus()" title="View system health in Imports">Checking…</button>
       <button class="btn btn-ghost btn-sm" onclick="doLogout()">Logout</button>
     </div>
   </header>
@@ -66,9 +66,20 @@
   </div>
 
   <div class="tab-content" id="tab-imports">
+    <div id="importNotice" class="form-help" role="status"></div>
+    <section class="card" id="providerPanel" aria-labelledby="providerHeading" hidden>
+      <h2 id="providerHeading">Paused services</h2>
+      <ul id="providerList"></ul>
+      <p class="form-help">Checks use saved settings. Deferred articles keep their retry counts.</p>
+    </section>
+    <details class="card" id="failurePanel" open hidden>
+      <summary>Waiting and paused articles <span id="failureCount"></span></summary>
+      <ul id="failureList"></ul>
+      <p class="form-help">Automatic retries wait 1 hour after the first failure and 6 hours after the second. After three failures, retry manually. Retry now overrides the wait and may incur charges.</p>
+    </details>
     <section class="card" id="healthPanel" aria-labelledby="healthHeading">
       <div class="history-heading">
-        <h2 id="healthHeading">System health</h2>
+        <h2 id="healthHeading" tabindex="-1">System health</h2>
         <span class="form-help" id="healthUpdated" role="status">Checking…</span>
       </div>
       <dl id="healthTimes" class="health-grid"></dl>
@@ -87,17 +98,6 @@
         <dl id="healthDetails" class="health-grid"></dl>
       </details>
     </section>
-    <div id="importNotice" class="form-help" role="status"></div>
-    <section class="card" id="providerPanel" hidden>
-      <h2>Provider interruptions</h2>
-      <p class="form-help">Save any changes in Configuration before checking a service. Deferred articles keep their previous retry counts.</p>
-      <ul id="providerList"></ul>
-    </section>
-    <details class="card" id="failurePanel" open hidden>
-      <summary>Waiting and paused articles <span id="failureCount"></span></summary>
-      <p class="form-help">Run Now, startup and scheduled imports skip an article for 1 hour after the first failure and 6 hours after the second. After three failures, you must retry it manually.</p>
-      <ul id="failureList"></ul>
-    </details>
     <details class="card" id="deletedPanel" hidden>
       <summary>Deleted episodes <span id="deletedCount"></span></summary>
       <p class="form-help">Automatic imports skip these articles. Re-import creates local audio and an RSS entry from Instapaper. Existing Spotify copies stay unchanged.</p>
