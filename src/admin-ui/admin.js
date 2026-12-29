@@ -271,7 +271,13 @@ function updateRunControls() {
     : importStatus === 'running' ? 'Running…' : 'Run Now';
   document.querySelectorAll('#tab-imports button').forEach(button => {
     if (!button.dataset.navigation && !button.dataset.audioReview) {
-      button.disabled = !canRun || button.dataset.checking === 'true' || Number(button.dataset.retryAt) > Date.now();
+      const checking = button.dataset.checking === 'true';
+      const wait = Number(button.dataset.retryAt || 0) - Date.now();
+      button.disabled = !canRun || checking || wait > 0;
+      if (button.dataset.retryAt) {
+        const text = checking ? 'Checking…' : wait > 0 ? 'Check in ' + Math.ceil(wait / 60000) + ' min' : 'Check service';
+        if (button.textContent !== text) button.textContent = text;
+      }
     }
   });
   for (const id of ['triggerBtn', 'setupRunBtn']) {
