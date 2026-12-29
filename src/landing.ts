@@ -22,7 +22,6 @@ export function renderLandingPage(): string {
   --accent: #1f4e43;
   --accent-hover: #173d34;
   --accent-fg: #f7f5f0;
-  --focus: rgba(31, 78, 67, 0.32);
   --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
 }
@@ -38,7 +37,6 @@ export function renderLandingPage(): string {
     --accent: #74a38f;
     --accent-hover: #84b39f;
     --accent-fg: #0f1412;
-    --focus: rgba(116, 163, 143, 0.38);
   }
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -155,7 +153,7 @@ h1 {
   transform: translateY(0);
 }
 a:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 @media (max-width: 560px) {

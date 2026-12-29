@@ -17,17 +17,37 @@ function navigation() {
     });
     const panels = new Map(tabs.map(tab => [tab.getAttribute(), { setAttribute: vi.fn(), classList: { toggle: vi.fn() } }]));
     const list = { addEventListener: vi.fn(), querySelectorAll: (selector: string) => selector.includes(":not") ? tabs.filter(tab => !tab.hidden) : tabs };
-    const document = { querySelectorAll: () => tabs, getElementById: (id: string) => panels.get(id) ?? list };
+    const skip = { href: "" };
+    const document = {
+        querySelectorAll: () => tabs,
+        getElementById: (id: string) => id === "skipToContent" ? skip : panels.get(id) ?? list,
+    };
     const loadLogs = vi.fn();
     const ui = new Script(asset("admin.js").split("// ── Toast notifications")[0] +
-        "initTabs(); ({ navigateTabs, switchTab })").runInNewContext({ document, loadLogs, ADMIN_DEFAULTS: {} });
+        "initTabs(); ({ navigateTabs, switchTab })").runInNewContext({ document, loadLogs, loadImports: vi.fn(), ADMIN_DEFAULTS: {} });
     function key(index: number, key: string) {
         ui.navigateTabs({ key, currentTarget: list, target: tabs[index], preventDefault: vi.fn() });
     }
-    return { tabs, panels, loadLogs, key, ui };
+    return { tabs, panels, loadLogs, key, ui, skip };
 }
 
 describe("admin navigation", () => {
+    it("keeps the first keyboard shortcut pointed at the selected panel in the main landmark", () => {
+        const html = asset("index.html");
+        expect(html.match(/<main>/g)).toHaveLength(1);
+        expect(html).toMatch(/<header>\s*<a id="skipToContent" href="#tab-episodes"/);
+        const main = html.split("<main>")[1].split("</main>")[0];
+        const { tabs, panels, ui, key, skip } = navigation();
+        for (const tab of tabs.filter(tab => !tab.hidden)) {
+            const panel = tab.getAttribute();
+            expect(main).toContain(`id="${panel}"`);
+            expect(panels.get(panel)).toMatchObject({ tabIndex: 0 });
+            ui.switchTab(panel.slice(4), false);
+            key(0, "End");
+            expect(skip.href).toBe("#" + panel);
+        }
+    });
+
     it("moves keyboard focus across visible tabs without fetching data until activation", () => {
         const { tabs, loadLogs, key } = navigation();
         expect(tabs).toHaveLength(5);

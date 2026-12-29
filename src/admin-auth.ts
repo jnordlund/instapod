@@ -413,7 +413,7 @@ function authPageStyles(): string {
   --accent-hover: #173d34;
   --accent-fg: #f7f5f0;
   --danger: #b42318;
-  --focus: rgba(31, 78, 67, 0.32);
+  --control-border: color-mix(in srgb, var(--text2) 76%, var(--surface));
   --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-display: 'Newsreader', Georgia, serif;
 }
@@ -430,7 +430,6 @@ function authPageStyles(): string {
     --accent-hover: #84b39f;
     --accent-fg: #0f1412;
     --danger: #f08d88;
-    --focus: rgba(116, 163, 143, 0.38);
   }
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -471,15 +470,14 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 input {
   padding: 11px 13px;
   background: var(--input-bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: 8px;
   color: var(--text);
   font-size: 1rem;
-  outline: none;
   font-family: inherit;
   transition: border-color 150ms ease;
 }
-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
+input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 button {
   margin-top: 4px;
   min-height: 44px;
