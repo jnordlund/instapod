@@ -44,19 +44,43 @@ function reviewImportEpisode(bookmarkId) {
   row.scrollIntoView({ block: 'center' });
 }
 
-function renderRun(run) {
-  const item = historyElement('li', '', 'history-row');
+function renderRun(run, latest = false) {
+  const item = latest ? historyElement('section', '', 'card latest-run') : historyElement('li', '', 'history-row');
   const summary = historyElement('div', '', 'history-heading');
   const held = !run.problem && !run.found && (run.waiting || run.paused);
   const label = held ? 'Waiting or paused' : { completed: 'Completed', partial: 'Partial', failed: 'Failed' }[run.status];
-  summary.append(historyElement('strong', importKinds[run.kind] + ' · ' + formatLogTimestamp(run.finishedAt)),
+  const when = importKinds[run.kind] + ' · ' + formatLogTimestamp(run.finishedAt);
+  summary.append(latest ? historyElement('h2', 'Latest import') : historyElement('strong', when),
     historyElement('span', label, 'badge history-' + (held ? 'partial' : run.status)));
-  const stats = [run.found + ' selected', run.imported + ' created', run.failed + ' failed'];
+  item.append(summary);
+  if (latest) {
+    item.setAttribute('aria-label', 'Latest import');
+    item.append(historyElement('p', when, 'history-stats'));
+  }
+
+  const stats = [];
+  if (run.problem) {
+    stats.push(run.problem);
+  } else if (held) {
+    stats.push('No articles were ready to import.');
+  } else if (!run.found && run.status === 'completed') {
+    stats.push(run.kind === 'retry' ? 'No articles left to retry.' : 'No new articles to import.');
+  } else if (latest) {
+    const counts = historyElement('dl', '', 'run-counts');
+    for (const [name, count] of [['Selected', run.found], ['Created locally', run.imported], ['Failed', run.failed]]) {
+      const field = historyElement('div');
+      field.append(historyElement('dt', name), historyElement('dd', String(count)));
+      counts.append(field);
+    }
+    item.append(counts);
+  } else {
+    stats.push(run.found + ' selected', run.imported + ' created', run.failed + ' failed');
+  }
   const pending = run.issues.filter(issue => issue.stage === 'approval').length;
   const spotify = run.issues.filter(issue => issue.stage === 'spotify').length;
-  if (pending) stats.push(pending + ' awaiting approval');
+  if (pending) stats.push(pending + ' awaiting Spotify approval');
   if (spotify) stats.push(spotify + (spotify === 1 ? ' Spotify error' : ' Spotify errors'));
-  item.append(summary, historyElement('p', run.problem || stats.join(' · '), 'history-stats'));
+  if (stats.length) item.append(historyElement('p', stats.join(' · '), 'history-stats'));
   const skipped = [];
   for (const [service, count] of Object.entries(run.providerDeferred || {})) {
     skipped.push(count + ' deferred by ' + providerNames[service]);
@@ -67,7 +91,9 @@ function renderRun(run) {
   if (skipped.length) item.append(historyElement('p', 'Not attempted · ' + skipped.join(' · '), 'history-stats'));
   if (run.issues.length) {
     const details = historyElement('details');
-    details.open = run.issues.length <= 3;
+    // Keep the disclosure state even when a new result moves this run into history.
+    details.id = 'issues-' + encodeURIComponent(run.id);
+    details.open = document.getElementById(details.id)?.open ?? (run.issues.length <= 3);
     details.append(historyElement('summary', 'Article details (' + run.issues.length + ')'));
     const issues = historyElement('ul');
     for (const issue of run.issues) {
@@ -126,6 +152,29 @@ function renderDeleted(ep) {
   return row;
 }
 
+function renderImportHistory(runs) {
+  const latest = document.getElementById('latestImport');
+  const earlier = document.getElementById('importHistory');
+  const active = document.activeElement;
+  const previous = active?.closest('#latestImport .latest-run, #importHistory .history-row');
+  // A run's issues are immutable. Only its final retry button can disappear.
+  const index = previous ? [...previous.querySelectorAll('summary, button')].indexOf(active) : -1;
+  const rows = runs.map((run, i) => {
+    const row = renderRun(run, i === 0);
+    row.dataset.runId = run.id;
+    return row;
+  });
+  latest.replaceChildren(rows[0] || historyElement('p', 'Your next import will appear here.', 'card history-stats'));
+  document.getElementById('historyPanel').hidden = rows.length < 2;
+  earlier.replaceChildren(...rows.slice(1));
+  updateRunControls();
+  if (previous) {
+    const match = rows.find(row => row.dataset.runId === previous.dataset.runId);
+    const target = match?.querySelectorAll('summary, button')[index];
+    (target && !target.disabled ? target : document.getElementById('tabBtnImports')).focus();
+  }
+}
+
 async function loadImports() {
   const version = ++historyVersion;
   const notice = document.getElementById('importNotice');
@@ -147,9 +196,7 @@ async function loadImports() {
     document.getElementById('deletedPanel').hidden = deleted.length === 0;
     document.getElementById('deletedCount').textContent = '(' + deleted.length + ')';
     document.getElementById('deletedList').replaceChildren(...deleted.map(renderDeleted));
-    document.getElementById('importHistory').replaceChildren(...(runs.length
-      ? runs.map(renderRun) : [historyElement('li', 'Your next import will appear here.', 'history-stats')]));
-    updateRunControls();
+    renderImportHistory(runs);
     // A badge jump can precede the arrival of the new sections above System health.
     const heading = document.getElementById('healthHeading');
     if (document.activeElement === heading) heading.scrollIntoView({ block: 'nearest' });
