@@ -121,9 +121,9 @@ Instapod fetches article text again on retry. It reuses completed translations w
 
 ### Shared provider interruptions
 
-**Imports → Provider interruptions** shows the affected service, reason, deferred count for the last affected batch and the next eligible check. An Instapaper list failure can occur before a count is available. Article-specific failures such as unreadable text keep their own retry schedules.
+**Imports → Paused services** shows the affected service, reason, deferred count for the last affected batch and the next eligible check. An Instapaper list failure can occur before a count is available. Article-specific failures such as unreadable text keep their own retry schedules.
 
-- Invalid credentials, denied access and exhausted quota pause the affected service across restarts. Correct the settings or billing problem, save changes, then choose **Check service**. The check uses the saved settings and may incur a small translation or narration charge. It never uploads an episode.
+- Invalid credentials, denied access and exhausted quota pause the affected service across restarts. Choose **Open settings** to review the matching section without losing unsaved changes. Correct the settings or billing problem, save changes, then choose **Back to Imports** and **Check service**. The check uses the saved settings and may incur a small translation or narration charge. It never uploads an episode.
 - Rate limits and temporary outages respect `Retry-After` when available and otherwise wait five minutes. A later import can try the service again after that time. Explicit checks respect the same deadline.
 - A shared error stops further requests to that service in the run. Work already in flight can finish. Cached translations and articles that bypass translation can still proceed when translation is paused. The selected TTS provider and API mode stay unchanged.
 - After a successful check, use **Run Now** or wait for the schedule. The normal article limit, existing retry counts and deliberate pauses still apply. Use **Re-import** separately for a deleted episode. Spotify has its own approval and retry controls.

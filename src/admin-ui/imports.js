@@ -188,8 +188,7 @@ async function loadImports() {
     const time = stamp => stamp ? Date.parse(stamp) : 0;
     providers.sort((a, b) => time(a.retryAt) - time(b.retryAt));
     failures.sort((a, b) => time(a.nextRetryAt) - time(b.nextRetryAt));
-    document.getElementById('providerPanel').hidden = !providers.length;
-    document.getElementById('providerList').replaceChildren(...providers.map(renderProvider));
+    renderProviders(providers);
     document.getElementById('failurePanel').hidden = failures.length === 0;
     document.getElementById('failureCount').textContent = '(' + failures.length + ')';
     document.getElementById('failureList').replaceChildren(...failures.map(renderFailure));
@@ -206,17 +205,58 @@ async function loadImports() {
 }
 
 const providerNames = { instapaper: 'Instapaper', translation: 'Translation', openai: 'OpenAI-compatible TTS', 'edge-tts': 'Edge TTS' };
+// The imports API calls the narration service "openai". In health diagnostics
+// that same key means translation. Never change the selected TTS provider here.
+const providerSections = {
+  instapaper: 'instapaperHeading', translation: 'translationHeading',
+  openai: 'ttsHeading', 'edge-tts': 'ttsHeading',
+};
+const providerReturn = document.getElementById('providerReturn');
+providerReturn.addEventListener('click', () => {
+  const service = providerReturn.dataset.service;
+  switchTab('imports');
+  const source = document.getElementById('pause-' + service);
+  if (source) {
+    source.parentElement.querySelector('.provider-settings').focus({ preventScroll: true });
+    source.scrollIntoView({ block: 'center' });
+  }
+});
+
+let lastProviderSnapshot;
+function renderProviders(providers) {
+  // Leave identical rows in place so polling cannot interrupt keyboard users.
+  const snapshot = JSON.stringify(providers);
+  if (lastProviderSnapshot === snapshot) return;
+  lastProviderSnapshot = snapshot;
+  const active = document.activeElement;
+  const service = active?.dataset?.pausedService;
+  document.getElementById('providerPanel').hidden = !providers.length;
+  document.getElementById('providerList').replaceChildren(...providers.map(renderProvider));
+  if (!service) return;
+  const source = document.getElementById('pause-' + service);
+  if (!source) {
+    document.getElementById('tabBtnImports').focus();
+    return;
+  }
+  updateRunControls();
+  const check = source.parentElement.querySelector('[data-retry-at]');
+  const target = active.dataset.navigation || check.disabled ? source.parentElement.querySelector('.provider-settings') : check;
+  target.focus();
+}
+
 function renderProvider(pause) {
   const reasons = { credentials: 'Check credentials and permissions', quota: 'Quota exhausted', 'rate-limit': 'Rate limited', outage: 'Temporarily unavailable' };
   const row = historyElement('li', '', 'history-row');
   const info = historyElement('div');
   const name = providerNames[pause.service];
   const timing = pause.retryAt ? 'Checks available from ' + formatLogTimestamp(pause.retryAt)
-    : 'Check the service after resolving the issue to resume imports.';
+    : pause.reason === 'quota' ? 'Review usage and billing with your provider, then check the service.'
+    : 'Save any changes, then check the service to resume imports.';
   info.id = 'pause-' + pause.service;
   info.append(historyElement('strong', name + ' · ' + reasons[pause.reason]),
     historyElement('p', (pause.deferred ? pause.deferred + ' deferred · ' : '') + timing, 'history-stats'));
   const button = historyElement('button', 'Check service', 'btn btn-ghost btn-sm');
+  button.dataset.pausedService = pause.service;
   button.setAttribute('aria-describedby', info.id);
   button.dataset.retryAt = String(Date.parse(pause.retryAt) || 0);
   button.addEventListener('click', async () => {
@@ -235,6 +275,18 @@ function renderProvider(pause) {
       updateRunControls();
     }
   });
-  row.append(info, button);
+  const settings = historyElement('button', 'Open settings', 'btn btn-sm provider-settings');
+  settings.type = 'button';
+  settings.dataset.navigation = 'true';
+  settings.dataset.pausedService = pause.service;
+  settings.setAttribute('aria-label', 'Open settings for ' + name);
+  settings.addEventListener('click', () => {
+    providerReturn.dataset.service = pause.service;
+    providerReturn.hidden = false;
+    jumpToConfig(providerSections[pause.service]);
+  });
+  const actions = historyElement('div', '', 'provider-actions');
+  actions.append(button, settings);
+  row.append(info, actions);
   return row;
 }
