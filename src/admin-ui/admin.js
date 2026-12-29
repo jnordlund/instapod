@@ -702,11 +702,8 @@ function openRegeneration(button) {
   regenerateDialog.showModal();
 }
 
-// Native dialog focus restoration loses its opener when polling replaces the row.
 regenerateDialog.addEventListener('close', () => {
-  if (document.activeElement !== document.body && !regenerateDialog.contains(document.activeElement)) return;
-  const row = document.getElementById('episode-' + regenerateDialog.dataset.episodeId);
-  (row && !row.hidden ? row.querySelector('.episode-more') : episodeSearch).focus();
+  restoreEpisodeOpener(regenerateDialog, regenerateDialog.dataset.episodeId);
 });
 regenerateDialog.addEventListener('cancel', event => {
   if (regenerateSubmit.disabled) event.preventDefault();
@@ -1198,16 +1195,26 @@ function startDeleteCountdown(update, commit) {
   return countdown;
 }
 
+// Polling can replace the opener while the dialog is open. Leave any new focus alone.
+function restoreEpisodeOpener(dialog, id) {
+  if (document.activeElement !== document.body && !dialog.contains(document.activeElement)) return;
+  if (!document.getElementById('tab-episodes').classList.contains('active')) return;
+  const row = document.getElementById('episode-' + id);
+  const more = row && !row.hidden && row.querySelector('.episode-more');
+  (more || episodeSearch).focus();
+}
+
 async function confirmEpisodeDelete(id) {
   const key = decodeURIComponent(id);
   const episode = episodesById.get(key);
   if (!episode || episodeBusy(episode)) return;
   closeEpisodePanel();
-  if (!await confirmLocalDelete(episode.title, 'episode')) return;
+  const confirmed = await confirmLocalDelete(episode.title, 'episode');
   const current = episodesById.get(key);
-  if (!current || current.filename !== episode.filename || current.title !== episode.title || episodeBusy(current) ||
+  if (!confirmed || !current || current.filename !== episode.filename || current.title !== episode.title || episodeBusy(current) ||
       !document.getElementById('tab-episodes').classList.contains('active')) {
-    showToast('Deletion canceled. Review the episode again.', 'warning');
+    restoreEpisodeOpener(audioDeleteDialog, id);
+    if (confirmed) showToast('Deletion canceled. Review the episode again.', 'warning');
     return;
   }
   pendingDeletes.set(id, startDeleteCountdown(text => {
