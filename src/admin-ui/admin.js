@@ -1973,6 +1973,7 @@ async function loadConfig() {
     clearFieldErrors(configPanel);
     clearFieldErrors(setupPanel);
     document.getElementById('setupSaveResult').textContent = '';
+    for (const prefix of connectionTests.keys()) invalidateConnectionTest(prefix);
     populateForm(currentConfig);
     savedFields.clear();
     for (const field of setupPanel.querySelectorAll('input')) savedFields.set(field, field.value);
@@ -1993,6 +1994,7 @@ async function loadConfig() {
 }
 
 function resetTranslationPrompts() {
+  invalidateConnectionTest('cfg-translation-');
   setValue('cfg-translation-title_prompt', DEFAULT_TITLE_PROMPT);
   setValue('cfg-translation-text_prompt', DEFAULT_TEXT_PROMPT);
   updateConfigActions();
@@ -2380,88 +2382,77 @@ async function saveSetupForm() {
   }
 }
 
-async function runConnectionTest({ container, fieldId, payload, buttonId, defaultLabel, resultId, url, successMessage, summaryEl }) {
-  const btn = document.getElementById(buttonId);
-  const result = document.getElementById(resultId);
-  clearFieldErrors(container);
-  if (summaryEl) summaryEl.textContent = '';
+// Keep each test tied to the editor and service that issued it. Never retain credentials.
+const connectionTests = new Map();
+
+function invalidateConnectionTest(prefix) {
+  const test = connectionTests.get(prefix);
+  if (!test) return;
+  connectionTests.delete(prefix);
+  test.btn.disabled = false;
+  test.btn.textContent = test.label;
+  test.result.dataset.state = 'changed';
+  test.result.textContent = 'Settings changed. Test again to verify this connection.';
+}
+
+for (const panel of [setupPanel, configPanel]) {
+  const invalidate = event => {
+    const [editor, service] = event.target.id.split('-');
+    invalidateConnectionTest(editor + '-' + service + '-');
+  };
+  panel.addEventListener('input', invalidate);
+  panel.addEventListener('change', invalidate);
+}
+
+function testInstapaper() { return runConnectionTest('setup', 'instapaper'); }
+function testTranslation() { return runConnectionTest('setup', 'translation'); }
+function testCfgInstapaper() { return runConnectionTest('cfg', 'instapaper'); }
+function testCfgTranslation() { return runConnectionTest('cfg', 'translation'); }
+
+async function runConnectionTest(editor, service) {
+  const prefix = editor + '-' + service + '-';
+  const name = service === 'instapaper' ? 'Instapaper' : 'Translation';
+  const id = editor + name + 'Test';
+  const btn = document.getElementById(id + 'Btn');
+  const result = document.getElementById(id + 'Result');
+  const panel = editor === 'setup' ? setupPanel : configPanel;
+  const settings = {};
+  for (const field of panel.querySelectorAll('[id^="' + prefix + '"]:is(input, textarea)')) {
+    if (field.hasAttribute('aria-invalid')) setFieldError(field, '');
+    settings[field.id.slice(prefix.length)] = field.value;
+  }
+  const test = { btn, result, label: 'Test ' + name };
+  connectionTests.set(prefix, test);
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> Testing...';
-  if (result) result.textContent = 'Testing...';
+  result.dataset.state = 'testing';
+  result.textContent = 'Testing...';
   try {
-    const r = await apiFetch(url, {
+    const r = await apiFetch('/api/onboarding/test/' + service, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ [service]: settings }),
     });
     const data = await r.json();
+    if (connectionTests.get(prefix) !== test) return;
     if (r.ok && data.ok) {
-      if (result) result.textContent = successMessage + (data.preview ? ': ' + data.preview : '');
-      showToast(successMessage);
+      const message = service === 'instapaper' ? 'Instapaper authentication succeeded' : 'Translation API responded';
+      result.dataset.state = 'success';
+      result.textContent = message + (data.preview ? ': ' + data.preview : '');
     } else {
-      if (result) result.textContent = showFieldErrors(data, fieldId) || data.error || 'Test failed';
+      result.dataset.state = 'error';
+      result.textContent = showFieldErrors(data, editor === 'setup' ? setupFieldId : cfgFieldId) || data.error || 'Test failed';
     }
   } catch (e) {
-    if (result) result.textContent = e.message || 'Network error';
-    showToast('Test failed', 'error');
+    if (connectionTests.get(prefix) !== test || e.message === 'auth') return;
+    result.dataset.state = 'error';
+    result.textContent = e.message || 'Network error';
   } finally {
-    btn.disabled = false;
-    btn.textContent = defaultLabel;
+    if (connectionTests.get(prefix) === test) {
+      btn.disabled = false;
+      btn.textContent = test.label;
+    }
   }
-}
-
-function testInstapaper() {
-  return runConnectionTest({
-    container: setupPanel,
-    fieldId: setupFieldId,
-    payload: buildSetupConfigUpdate(),
-    buttonId: 'setupInstapaperTestBtn',
-    defaultLabel: 'Test Instapaper',
-    resultId: 'setupInstapaperTestResult',
-    url: '/api/onboarding/test/instapaper',
-    successMessage: 'Instapaper authentication succeeded',
-    summaryEl: document.getElementById('setupSaveResult'),
-  });
-}
-
-function testTranslation() {
-  return runConnectionTest({
-    container: setupPanel,
-    fieldId: setupFieldId,
-    payload: buildSetupConfigUpdate(),
-    buttonId: 'setupTranslationTestBtn',
-    defaultLabel: 'Test Translation',
-    resultId: 'setupTranslationTestResult',
-    url: '/api/onboarding/test/translation',
-    successMessage: 'Translation API responded',
-    summaryEl: document.getElementById('setupSaveResult'),
-  });
-}
-
-function testCfgInstapaper() {
-  return runConnectionTest({
-    container: configPanel,
-    fieldId: cfgFieldId,
-    payload: buildConfigFormUpdate(),
-    buttonId: 'cfgInstapaperTestBtn',
-    defaultLabel: 'Test Instapaper',
-    resultId: 'cfgInstapaperTestResult',
-    url: '/api/onboarding/test/instapaper',
-    successMessage: 'Instapaper authentication succeeded',
-  });
-}
-
-function testCfgTranslation() {
-  return runConnectionTest({
-    container: configPanel,
-    fieldId: cfgFieldId,
-    payload: buildConfigFormUpdate(),
-    buttonId: 'cfgTranslationTestBtn',
-    defaultLabel: 'Test Translation',
-    resultId: 'cfgTranslationTestResult',
-    url: '/api/onboarding/test/translation',
-    successMessage: 'Translation API responded',
-  });
 }
 
 function buildConfigFormUpdate() {
