@@ -120,101 +120,64 @@ header h1 {
   font-variant-numeric: tabular-nums;
 }
 
-.setup-hero {
+#tab-setup { overflow-wrap: anywhere; }
+#tab-setup [hidden] { display: none; }
+#tab-setup summary { cursor: pointer; color: var(--accent-text); }
+#tab-setup :is(summary, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#tab-setup .btn { min-height: 40px; }
+.setup-overview {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(220px, 0.8fr);
-  gap: 16px;
-  align-items: stretch;
-  margin-bottom: 18px;
-}
-@media (max-width: 760px) { .setup-hero { grid-template-columns: 1fr; } }
-.setup-panel {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 22px;
-}
-.setup-panel h2 {
-  font-size: 1.15rem;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  margin-bottom: 6px;
-}
-.setup-panel p {
-  color: var(--text2);
-  font-size: 0.9rem;
-}
-.setup-progress {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 6px;
-}
-.setup-progress .big {
-  font-family: var(--font-display);
-  font-size: 2.3rem;
-  font-weight: 500;
-  line-height: 1.05;
-  font-variant-numeric: tabular-nums;
-}
-.setup-progress .caption {
-  color: var(--text2);
-  font-size: 0.85rem;
-}
-.setup-steps {
-  display: grid;
-  gap: 10px;
-  margin-top: 14px;
-}
-.setup-step {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 10px;
-  padding: 12px;
-  background: var(--input-bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.setup-step .mark {
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  display: inline-flex;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: center;
-  font-size: 0.8rem;
-  font-weight: 600;
+  gap: 12px 20px;
+}
+.setup-overview h2 { margin: 0 0 4px; font-size: 1.15rem; }
+#setupSummary, #setupDetails, .setup-actions { color: var(--text2); font-size: 0.88rem; }
+#setupProgress {
+  display: block;
+  width: min(100%, 22rem);
+  margin-top: 10px;
+  height: 6px;
+  border: none;
+  border-radius: 6px;
+  overflow: hidden;
+  appearance: none;
   background: var(--surface2);
-  color: var(--text2);
 }
-.setup-step.complete .mark { background: var(--success-soft); color: var(--success); }
-.setup-step.missing .mark { background: var(--warning-soft); color: var(--warning); }
-.setup-step.blocked .mark { background: var(--danger-soft); color: var(--danger-text); }
-.setup-step.optional .mark { background: var(--surface2); color: var(--text2); }
-.setup-step .title {
-  font-weight: 500;
-  font-size: 0.92rem;
-}
-.setup-step .detail {
-  color: var(--text2);
-  font-size: 0.82rem;
-  margin-top: 2px;
-}
+#setupProgress::-webkit-progress-bar { background: var(--surface2); }
+#setupProgress::-webkit-progress-value { background: var(--accent); }
+#setupProgress::-moz-progress-bar { background: var(--accent); }
+#setupDetails { grid-column: 1 / -1; }
+#setupDetails summary { width: fit-content; padding-block: 4px; font-weight: 500; }
+#setupDetails ul:not(:empty) { margin: 8px 0 0 18px; }
+#setupBlockers { color: var(--warning); }
+.setup-section { padding-block: 0; }
+.setup-section summary { padding-block: 16px; font-weight: 600; }
+.setup-section summary span { float: right; font-size: .82rem; font-weight: 500; color: var(--text2); }
+.setup-section .form-grid { padding-bottom: 20px; }
+.setup-section .form-group, .setup-section input { min-width: 0; }
+.setup-section :is(input, button, summary) { scroll-margin-block: 80px 120px; }
 .setup-actions {
+  position: sticky;
+  bottom: 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  margin-top: 14px;
+  padding-block: 14px;
+  box-shadow: var(--shadow-pop);
 }
-.setup-blockers {
-  margin-top: 12px;
-  color: var(--warning);
-  font-size: 0.82rem;
+.setup-actions > div { flex: 1 1 10rem; }
+@media (max-width: 600px) {
+  #tab-setup .card { padding-inline: 16px; margin-bottom: 12px; }
+  .setup-overview { grid-template-columns: 1fr; padding-block: 16px 10px; }
+  #tab-setup :is(.btn, input) { min-height: 44px; }
+  .setup-section input { font-size: 1rem; }
+  .setup-section summary span { float: none; display: block; margin-left: 1.25rem; }
 }
-.setup-blockers ul {
-  margin-left: 18px;
+@media (max-height: 520px) {
+  .setup-actions { position: static; }
 }
 
 /* Keep import state and its controls together, leaving room for the active task. */
