@@ -52,6 +52,7 @@ function switchTab(name, focus = true) {
     tab.tabIndex = active ? 0 : -1;
     document.getElementById(tab.getAttribute('aria-controls')).classList.toggle('active', active);
   }
+  document.getElementById('skipToContent').href = '#' + selected.getAttribute('aria-controls');
   if (focus) selected.focus();
   if (name !== 'imports' && typeof closeAudioReview === 'function') closeAudioReview();
   if (name === 'logs') {

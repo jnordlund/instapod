@@ -21,6 +21,7 @@
   --warning: #854d0e;
   --warning-soft: rgba(154, 91, 19, 0.11);
   --focus: var(--accent);
+  --control-border: color-mix(in srgb, var(--text2) 76%, var(--surface));
   --shadow-pop: 0 10px 28px rgba(25, 25, 23, 0.1);
   --backdrop: rgba(25, 25, 23, 0.45);
   --radius: 10px;
@@ -76,6 +77,19 @@ header {
   flex-wrap: wrap;
   gap: 8px;
 }
+#skipToContent {
+  position: fixed;
+  inset: 12px auto auto 12px;
+  z-index: 20;
+  padding: 10px 8px;
+  background: var(--surface);
+  color: var(--accent-text);
+  border-radius: 8px;
+  font-size: .875rem;
+  font-weight: 600;
+}
+#skipToContent:not(:focus) { transform: translateY(calc(-100% - 24px)); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 header h1 {
   font-family: var(--font-display);
   font-size: 1.65rem;
@@ -120,6 +134,10 @@ header h1 {
   font-variant-numeric: tabular-nums;
 }
 
+/* Allow for the sticky actions wrapping to two rows on narrow screens. */
+@media (max-width: 380px) {
+  #tab-setup .setup-section :is(input, button, summary, a) { scroll-margin-block-end: 180px; }
+}
 #tab-setup { overflow-wrap: anywhere; }
 #tab-setup [hidden] { display: none; }
 #tab-setup summary { cursor: pointer; color: var(--accent-text); }
@@ -297,8 +315,8 @@ header h1 {
 }
 .spotify-limit { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; border-top: 1px solid var(--border); padding-top: 14px; }
 .spotify-switch { display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 0.9rem; font-weight: 500; }
-.spotify-switch input { appearance: none; flex: none; width: 36px; height: 21px; padding: 3px; border-radius: 16px; background: var(--border-strong); cursor: pointer; transition: background-color 150ms ease; }
-.spotify-switch input::before { content: ""; display: block; width: 15px; height: 15px; border-radius: 50%; background: #ffffff; }
+.spotify-switch input { appearance: none; flex: none; width: 36px; height: 21px; padding: 3px; border-radius: 16px; background: var(--control-border); cursor: pointer; transition: background-color 150ms ease; }
+.spotify-switch input::before { content: ""; display: block; width: 15px; height: 15px; border-radius: 50%; background: var(--accent-fg); }
 .spotify-switch input:checked { background: var(--accent); }
 .spotify-switch input:checked::before { transform: translateX(15px); }
 .spotify-switch input:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
@@ -384,6 +402,7 @@ header h1 {
 #tts-openai-fields > .form-group { min-width: 0; }
 
 /* Form elements */
+::placeholder { color: var(--text2); opacity: 1; }
 .form-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -400,17 +419,17 @@ header h1 {
 .form-group input, .form-group select, .form-group textarea {
   padding: 9px 12px;
   background: var(--input-bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: 8px;
   color: var(--text);
   font-family: var(--font);
   font-size: 0.9rem;
-  outline: none;
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+  transition: border-color 150ms ease;
 }
 .form-group input:focus, .form-group select:focus, .form-group textarea:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--focus);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .form-help {
   margin-top: 3px;
@@ -495,10 +514,6 @@ header h1 {
 #tab-config :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #tab-config .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #tab-config .form-group, #tab-config .form-group > * { min-width: 0; overflow-wrap: anywhere; }
-#tab-config .form-group :is(input:not([type="checkbox"]):not([aria-invalid]), select:not([aria-invalid]), textarea:not([aria-invalid])) {
-  border-color: color-mix(in srgb, var(--text2) 76%, var(--surface));
-}
-#tab-config .form-group [aria-invalid="true"] { border-color: var(--danger); }
 #tab-config .form-group label[for] { cursor: pointer; }
 #tts-settings > .form-grid + .form-grid { margin-top: 14px; }
 @media (max-width: 54rem) {
@@ -829,15 +844,14 @@ header h1 {
   min-height: var(--target);
   padding: 6px 10px;
   background: var(--input-bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: 8px;
   color: var(--text);
   font-family: var(--font);
   font-size: 0.88rem;
-  outline: none;
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+  transition: border-color 150ms ease;
 }
-.episode-title-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
+.episode-title-input:focus { border-color: var(--accent); outline: 2px solid var(--focus); outline-offset: 2px; }
 .episode-title-input[aria-invalid="true"] { border-color: var(--danger); }
 .episode-panel.episode-undo:not([hidden]) { min-height: 70px; padding: 8px; }
 .episode-undo button { color: var(--accent-text); }
@@ -1050,12 +1064,12 @@ body { padding-bottom: var(--player-space, 0px); }
   font-size: .86rem;
   color: var(--text2);
 }
-.log-toolbar select {
+.log-toolbar select, #recoveryActions select {
   font: inherit;
   color: var(--text);
   background: var(--input-bg);
   padding: 8px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
 }
 .log-toolbar input { accent-color: var(--accent); }
