@@ -643,30 +643,50 @@ header h1 {
 .playlist {
   --target: 38px;
   --column-gap: 12px;
-  --spotify-width: 112px;
   --muted: var(--text2);
   padding: 0 20px 6px;
   line-height: 1.4;
 }
 .library-tools {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(2, 10.5rem);
-  gap: 12px;
-  padding-top: 18px;
+  grid-template-columns: 7rem minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 8px 12px;
+  padding-block: 14px;
+  border-bottom: 1px solid var(--border);
 }
+.library-tools h2 { margin: 0; min-height: var(--target); flex-wrap: wrap; gap: 2px 6px; }
 .library-tools .form-group { min-width: 0; }
-#episodeSpotifyControl[hidden], #subscribeFeed[hidden], #manualFeed[hidden] { display: none; }
-@media (min-width: 601px) {
-  .library-tools:has(#episodeSpotifyControl[hidden]) { grid-template-columns: minmax(0, 1fr) 10.5rem; }
+.library-tools :is(input, select), #episodeOptionsBtn {
+  border-color: color-mix(in srgb, var(--text2) 76%, var(--surface));
 }
-#subscribeFeed {
-  grid-column: -4 / -1;
-  justify-self: end;
-  max-width: 100%;
-  min-height: var(--target);
+.library-tools input::placeholder { color: var(--text2); opacity: 1; }
+.library-tools .btn { min-height: var(--target); }
+.library-tools [hidden], #subscribeFeed[hidden], #manualFeed[hidden] { display: none; }
+#episodeOptionsBtn[aria-expanded="true"], #subscribeFeed {
   background: var(--accent-soft);
   color: var(--accent-text);
 }
+#episodeOptionsBtn::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+#episodeOptionsBtn[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
+#subscribeFeed { grid-column: 4; grid-row: 1; justify-self: end; }
+#episodeOptions:not([hidden]), #episodeSelection:not([hidden]) {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#episodeOptions .form-group { flex: 1 1 9rem; }
+#episodeSelection { font-size: .83rem; color: var(--accent-text); }
+#episodeSelection button { margin-left: auto; }
 #subscribeFeed:hover { background: var(--accent-soft-hover); }
 #subscribeFeed:focus-visible, #subscribeDialog button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #subscribeDialog .btn { min-height: 44px; }
@@ -679,28 +699,12 @@ header h1 {
 #episodeNoMatches .btn { margin: 4px; }
 .episode-grid {
   display: grid;
-  grid-template-columns: var(--target) minmax(0, 1fr) var(--spotify-width) repeat(3, var(--target));
+  grid-template-columns: var(--target) minmax(0, 1fr) 175px auto;
   column-gap: var(--column-gap);
   align-items: center;
   min-height: 70px;
 }
-.playlist-heading {
-  min-height: 52px;
-  border-bottom: 1px solid var(--border);
-  font-size: 0.8rem;
-  font-weight: 500;
-  color: var(--muted);
-}
-.playlist-heading h2 {
-  grid-column: 1 / 3;
-  flex-wrap: wrap;
-  color: var(--text);
-  margin: 0;
-  padding-left: 2px;
-  letter-spacing: -0.02em;
-}
-#spotifyColumn { padding-left: 6px; }
-.playlist:has(#spotifyColumn[hidden]) { --spotify-width: 0px; }
+.playlist:not(:has(.episode-status)) .episode-grid { grid-template-columns: var(--target) minmax(0, 1fr) auto; }
 .episode-list { list-style: none; }
 .episode-item:not([hidden]) ~ .episode-item { border-top: 1px solid var(--border); }
 .episode-info { padding: 10px 0; overflow-wrap: anywhere; }
@@ -755,7 +759,7 @@ header h1 {
 }
 :is(.episode-play, #filteredPlayback) svg { width: 13px; height: 13px; fill: currentColor; }
 :is(.episode-play, #filteredPlayback)[data-playing="true"] span { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-.episode-more { grid-column: -4 / -1; justify-self: end; padding-inline: 10px; }
+.episode-more { grid-column: -2; justify-self: end; padding-inline: 10px; }
 .episode-more[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-text); }
 .episode-more[aria-expanded="true"] svg { transform: rotate(180deg); }
 .episode-actions .episode-delete { margin-left: auto; color: var(--danger-text); }
@@ -877,15 +881,17 @@ body { padding-bottom: var(--player-space, 0px); }
   .episode-playback input { height: 44px; }
   .library-tools :is(input, select), #regenerateVoice { font-size: 1rem; }
 }
-@media (max-width: 600px) {
+@media (max-width: 44rem) {
   .playlist { --column-gap: 5px; padding-inline: 10px; }
-  .library-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-top: 12px; }
-  .library-tools .form-group:first-child { grid-column: 1 / -1; }
+  .library-tools { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding-block: 10px; }
+  .library-tools h2 { gap: 4px; }
+  .library-tools:has(#subscribeFeed[hidden]) h2 { grid-column: 1 / -1; }
+  #subscribeFeed { grid-column: 2; }
+  .library-tools > .form-group { grid-column: 1; }
+  #episodeOptionsBtn { grid-column: 2; }
   .library-tools :is(input, select) { padding-inline: 8px; }
-  .episode-grid { grid-template-columns: var(--target) minmax(0, 1fr) repeat(3, var(--target)); }
-  #spotifyColumn { display: none; }
-  .playlist-heading:has(#subscribeFeed[hidden]) h2 { grid-column: 1 / -1; }
   .episode-item .episode-grid { grid-template-columns: var(--target) minmax(0, 1fr) auto; padding-bottom: 4px; }
+  .episode-grid span.episode-status { min-height: 26px; padding-bottom: 4px; }
   .episode-more { grid-column: 3; grid-row: 1; padding-inline: 6px; }
   .episode-info:has(+ .episode-status) { padding-bottom: 0; }
   .episode-grid .episode-status { grid-column: 2 / -1; padding-inline: 0; justify-self: start; }
@@ -896,22 +902,17 @@ body { padding-bottom: var(--player-space, 0px); }
   .episode-panel:not([hidden]) { padding-inline: 8px; }
   .episode-panel > div { flex-basis: 100%; }
 }
-@media (min-width: 380px) and (max-width: 600px) {
-  .library-tools:has(#episodeSpotifyControl[hidden]) .form-group:first-child { grid-column: auto; }
-}
 @media (max-width: 465px) {
   .episode-actions button { flex-basis: 100%; justify-content: flex-start; }
   .episode-actions .episode-delete { margin-top: 6px; }
   .playlist { --column-gap: 3px; padding-inline: 8px; }
-  .playlist-heading h2 { padding-left: 4px; }
   .episode-source { order: -1; flex-basis: 100%; }
   .episode-source::before { display: none; }
   :is(.episode-play, #filteredPlayback) span { width: 29px; height: 29px; }
 }
 @media (max-width: 350px) {
   .playlist { margin-inline: -8px; --column-gap: 2px; }
-  .library-tools { grid-template-columns: 1fr; }
-  #subscribeFeed { padding-inline: 8px; }
+  .library-tools .btn { padding-inline: 8px; }
   .episode-grid .episode-status { gap: 3px; padding: 0; }
   .episode-title { font-size: 0.84rem; }
 }

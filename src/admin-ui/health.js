@@ -19,6 +19,7 @@ function reviewSpotifyErrors() {
   episodeSearch.value = '';
   episodeSpotifyFilter.value = 'errors';
   applyEpisodeFilters();
+  showEpisodeOptions(true);
   episodeSpotifyFilter.focus();
   loadEpisodes();
 }

@@ -89,7 +89,7 @@ Newly processed episodes will then be uploaded with Spotify's `save-to-spotify` 
 
 ## Library and imports
 
-In **Episodes**, search by title or source, filter by Spotify status, and sort by publication date or duration. Select a linked source to open the original article. Instapod saves HTTP and HTTPS links for new episodes. Older episodes without a saved URL still show the source name.
+In **Episodes**, search by title or source. Open **Sort & filter** to narrow by Spotify status or sort by publication date or duration. If there are no Spotify statuses and uploads are off, the button reads **Sort**. **Reset** keeps your search and restores the default order and Spotify filter. Select a linked source to open the original article. Instapod saves HTTP and HTTPS links for new episodes. Older episodes without a saved URL still show the source name.
 
 Use **Change narration voice** to rebuild a single episode using the current TTS provider and a different voice. This fetches the article from Instapaper again and may incur translation and narration charges. The saved title, publication date, default voice and Spotify copy stay unchanged. Instapod switches to the new MP3 only after generation succeeds. The previous audio remains playable if a step fails.
 
