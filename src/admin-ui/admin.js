@@ -249,7 +249,7 @@ function updateRunControls() {
     completed: 'Import completed.',
     partial: 'Partial import.',
     failed: 'Import failed.',
-  }[importStatus] ?? 'Checking import status…';
+  }[importStatus] ?? (statusRefresh.failed ? 'Import status unavailable.' : 'Checking import status…');
   const status = document.getElementById('importStatus');
   if (status.textContent !== statusText) status.textContent = statusText;
   document.getElementById('reviewImport').hidden = importStatus !== 'partial' && importStatus !== 'failed';
@@ -294,6 +294,44 @@ async function loadOnboardingStatus() {
   }
 }
 
+// A successful poll can return the same data. Track freshness independently of rendering.
+const statusRefresh = { name: 'Import status', updated: null, failed: false };
+const libraryRefresh = { name: 'Episodes', updated: null, failed: false };
+
+function recordRefresh(source, failed) {
+  if (!failed) source.updated = new Date();
+  if (source.failed === failed) return;
+  source.failed = failed;
+  const warning = document.getElementById('refreshWarning');
+  const message = document.getElementById('refreshMessage');
+  const errors = [statusRefresh, libraryRefresh].filter(item => item.failed);
+  if (!errors.length && warning.contains(document.activeElement)) {
+    document.querySelector('[role="tab"][aria-selected="true"]').focus({ preventScroll: true });
+  }
+  warning.hidden = !errors.length;
+  const describe = (name, updated) => updated
+    ? name + ' may be out of date. Last updated ' + updated.toLocaleTimeString() + '.'
+    : name + ' could not be loaded.';
+  if (errors.length === 2 && Boolean(statusRefresh.updated) === Boolean(libraryRefresh.updated)) {
+    const earlier = statusRefresh.updated < libraryRefresh.updated ? statusRefresh : libraryRefresh;
+    message.textContent = describe('Episodes and import status', earlier.updated);
+  } else {
+    message.textContent = errors.map(item => describe(item.name, item.updated)).join(' ');
+  }
+}
+
+async function retryRefresh(button) {
+  if (button.getAttribute('aria-disabled') === 'true') return;
+  button.setAttribute('aria-disabled', 'true');
+  button.textContent = 'Retrying…';
+  try {
+    await Promise.all([statusRefresh.failed && loadStatus(), libraryRefresh.failed && loadEpisodes()]);
+  } finally {
+    button.removeAttribute('aria-disabled');
+    button.textContent = 'Retry';
+  }
+}
+
 async function loadStatus() {
   if (startingImport) return;
   const requestVersion = ++statusRequestVersion;
@@ -302,6 +340,7 @@ async function loadStatus() {
     if (!r.ok) throw new Error('Could not load import status');
     const data = await r.json();
     if (requestVersion !== statusRequestVersion) return;
+    recordRefresh(statusRefresh, false);
     document.getElementById('episodeCount').textContent = data.episodeCount;
     document.getElementById('lastRun').textContent = formatDate(data.lastRun);
     const finished = lastImportId !== data.lastImportId ||
@@ -320,7 +359,9 @@ async function loadStatus() {
       if (document.getElementById('tab-imports').classList.contains('active')) loadImports();
     }
   } catch (e) {
-    if (e.message !== 'auth') console.error('Failed to load status:', e);
+    if (e.message === 'auth' || requestVersion !== statusRequestVersion) return;
+    recordRefresh(statusRefresh, true);
+    updateRunControls();
   }
 }
 
@@ -668,6 +709,8 @@ async function loadEpisodes() {
     if (!r.ok) throw new Error('Could not load episodes');
     const episodes = await r.json();
     if (requestVersion !== episodeRequestVersion) return;
+    if (!Array.isArray(episodes)) throw new Error('Invalid episode list');
+    recordRefresh(libraryRefresh, false);
     const payload = JSON.stringify(episodes);
     if (payload === lastEpisodePayload) return;
     if (lastEpisodePayload && currentConfig?.spotify_upload?.enabled &&
@@ -683,7 +726,9 @@ async function loadEpisodes() {
     episodesById = updated;
     renderEpisodeList();
   } catch (e) {
-    console.error('Failed to load episodes:', e);
+    if (e.message === 'auth' || requestVersion !== episodeRequestVersion) return;
+    recordRefresh(libraryRefresh, true);
+    if (!libraryRefresh.updated) episodeList.replaceChildren();
   }
 }
 
@@ -695,7 +740,17 @@ function spotifyCapacityChanged(ep) {
     previous?.spotify?.removedAt !== ep.spotify?.removedAt;
 }
 
+function emptyLibraryMessage() {
+  const tags = currentConfig?.filters?.tags;
+  if (!tags) return 'No episodes yet.';
+  const hint = tags.length
+    ? 'Tag an Instapaper article with ' + tags.map(tag => '“' + tag + '”').join(' or ') + '.'
+    : 'Save an article in Instapaper. All eligible articles are checked, regardless of tag.';
+  return 'No episodes yet. ' + hint + ' Then run an import.';
+}
+
 function renderEpisodeList() {
+  if (!libraryRefresh.updated && !episodesById.size) return;
   const episodes = sortedEpisodes(episodesById.values(), episodeSort.value);
   const expandedId = episodeList.querySelector('[aria-expanded="true"]')?.getAttribute('aria-controls');
   const activeEditInput = expandedId?.startsWith('edit-')
@@ -711,7 +766,7 @@ function renderEpisodeList() {
   document.getElementById('spotifyColumn').hidden = !episodes.some(ep => ep.spotify || ep.spotifyRetry);
   episodeList.innerHTML = episodes.length
     ? episodes.map(renderEpisode).join('')
-    : '<li class="empty-state">No episodes yet. Tag an article in Instapaper to get started.</li>';
+    : '<li class="empty-state">' + escapeHtml(emptyLibraryMessage()) + '</li>';
   if (expandedId) {
     const panel = document.getElementById(expandedId);
     const button = panel?.closest('li').querySelector('[aria-controls="' + expandedId + '"]');
@@ -1685,6 +1740,7 @@ async function loadConfig() {
     const r = await apiFetch('/api/config');
     if (!r.ok) throw new Error('Failed to load configuration');
     currentConfig = await r.json();
+    if (libraryRefresh.updated && !episodesById.size) renderEpisodeList();
     clearFieldErrors(configPanel);
     clearFieldErrors(setupPanel);
     document.getElementById('setupSaveResult').textContent = '';

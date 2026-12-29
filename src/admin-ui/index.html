@@ -29,6 +29,11 @@
     <div id="recoveryResult" role="status" aria-live="polite"></div>
   </details>
 
+  <div class="refresh-warning" id="refreshWarning" hidden>
+    <div id="refreshMessage" role="status" aria-atomic="true"></div>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="retryRefresh(this)">Retry</button>
+  </div>
+
   <div class="status-bar">
     <div class="stat">
       <div class="label">Episodes</div>

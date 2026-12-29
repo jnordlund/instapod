@@ -21,7 +21,7 @@ function library() {
         addEventListener(type: string, handler: () => void) { this.listeners.set(type, handler); },
         querySelector: () => null, querySelectorAll: () => [] as unknown[],
         focus: vi.fn(), showModal: vi.fn(), close: vi.fn(), replaceChildren: vi.fn(),
-        after: vi.fn(), removeAttribute: vi.fn(), load: vi.fn(),
+        contains: () => false, after: vi.fn(), removeAttribute: vi.fn(), load: vi.fn(),
     });
     const fields = new Map<string, ReturnType<typeof field>>();
     function getElementById(id: string) {
@@ -38,7 +38,7 @@ function library() {
     const ui = new Script(js.split("// ── Init ──")[0] + `
         episodesById.set(episode.bookmarkId, episode);
         ({
-            matchesEpisode, sortedEpisodes, episodeSource, renderEpisode, loadEpisodes,
+            emptyLibraryMessage, matchesEpisode, sortedEpisodes, episodeSource, renderEpisode, loadEpisodes,
             copyFeedUrl, openSubscription, updateFeedAccessPreview, clearEpisodeFilters,
             snapshot(config, feedUrl) {
                 currentConfig = config;
@@ -305,5 +305,48 @@ describe("episode library", () => {
         expect(get("episodeAudio").load).toHaveBeenCalledOnce();
         expect(get("episodePlayer").hidden).toBe(true);
         expect(get("episodeList").innerHTML).toContain("Audio updated · ash");
+    });
+});
+
+describe("episode refresh feedback", () => {
+    it("replaces initial loading with failure and clears the warning even on unchanged data", async () => {
+        const { ui, get, fetch } = library();
+        fetch.mockResolvedValueOnce(new Response("", { status: 503 }));
+        await ui.loadEpisodes();
+        expect(get("episodeList").replaceChildren).toHaveBeenCalledOnce();
+        expect(get("refreshMessage").textContent).toContain("could not be loaded");
+        fetch.mockResolvedValueOnce(Response.json([episode]));
+        await ui.loadEpisodes();
+        const rows = get("episodeList").innerHTML;
+        expect(rows).toContain(episode.title);
+        fetch.mockRejectedValueOnce(new Error("offline"));
+        await ui.loadEpisodes();
+        expect(get("refreshMessage").textContent).toContain("Last updated");
+        expect(get("episodeList").innerHTML).toBe(rows);
+        fetch.mockResolvedValueOnce(Response.json([episode]));
+        await ui.loadEpisodes();
+        expect(get("refreshWarning").hidden).toBe(true);
+    });
+
+    it("ignores an older failure after a successful retry", async () => {
+        const { ui, fetch, get } = library();
+        let fail!: (reason: Error) => void;
+        const slow = new Promise<Response>((_, reject) => { fail = reject; });
+        fetch.mockReturnValueOnce(slow).mockResolvedValueOnce(Response.json([]));
+        const first = ui.loadEpisodes();
+        await ui.loadEpisodes();
+        fail(new Error("timeout"));
+        await first;
+        expect(get("refreshMessage").textContent).toBe("");
+    });
+
+    it("uses saved tags as text and explains when no tag is required", async () => {
+        const { ui, get, fetch } = library();
+        ui.snapshot({ filters: { tags: ["listen", "<weekend>"] } });
+        fetch.mockResolvedValueOnce(Response.json([]));
+        await ui.loadEpisodes();
+        expect(get("episodeList").innerHTML).toContain("“listen” or “&lt;weekend&gt;”");
+        ui.snapshot({ filters: { tags: [] } });
+        expect(ui.emptyLibraryMessage()).toContain("regardless of tag");
     });
 });
