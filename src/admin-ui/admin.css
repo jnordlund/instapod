@@ -159,7 +159,7 @@ header h1 {
 .setup-section :is(input, button, summary) { scroll-margin-block: 80px 120px; }
 .setup-actions {
   position: sticky;
-  bottom: 8px;
+  bottom: calc(8px + var(--player-space, 0px));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -425,7 +425,7 @@ header h1 {
 #configMenu { display: none; }
 #configSections { display: flex; justify-content: space-between; }
 .config-actions {
-  bottom: 8px;
+  bottom: calc(8px + var(--player-space, 0px));
   display: flex;
   align-items: center;
   gap: 8px;
@@ -749,7 +749,7 @@ header h1 {
 .episode-grid .episode-handled { color: var(--muted); }
 .episode-review svg:last-child { width: 13px; }
 .episode-review[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
-.episode-panel:not([hidden]), .episode-playback:not([hidden]) {
+.episode-panel:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -783,26 +783,65 @@ header h1 {
 .episode-panel.episode-undo:not([hidden]) { min-height: 70px; padding: 8px; }
 .episode-undo button { color: var(--accent-text); }
 .spotify-retry-issue { color: var(--warning); margin-top: 4px; }
-.episode-playback { flex-wrap: wrap; font-variant-numeric: tabular-nums; }
-.playlist > .episode-playback:not([hidden]) { padding: 12px 0; border-bottom: 1px solid var(--border); }
-#filteredPlayback[hidden] { display: none; }
-#filteredPlayback:not([hidden]) {
-  border: none;
-  display: inline-flex;
+/* One persistent player, with room for sticky save controls above it. */
+html { scroll-padding-bottom: var(--player-space, 0px); }
+body { padding-bottom: var(--player-space, 0px); }
+
+.episode-playback:not([hidden]) {
+  position: fixed;
+  inset-inline: 12px;
+  bottom: 8px;
+  z-index: 4;
+  max-width: 900px;
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) auto minmax(0, 4fr) auto 44px;
   align-items: center;
-  gap: var(--column-gap);
+  column-gap: 10px;
+  padding: 6px 6px calc(6px + env(safe-area-inset-bottom)) 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text2);
+  font-size: 0.81rem;
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--shadow-pop);
+}
+.episode-playback button {
+  min-height: 44px;
   background: transparent;
+  cursor: pointer;
+  border: none;
+  border-radius: 6px;
+  color: inherit;
+  font-size: 1.4rem;
+}
+.episode-playback :focus-visible { outline: 2px solid var(--focus); }
+#filteredPlayback {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font: 500 0.88rem/1.4 var(--font);
   text-align: left;
   color: var(--text);
-  cursor: pointer;
-  flex-basis: 100%;
-  overflow-wrap: anywhere;
+  min-width: 0;
 }
 #filteredPlayback span { flex: none; }
-.episode-playback input { flex: 1; min-width: 0; accent-color: var(--accent); cursor: pointer; }
-.episode-playback-error:not(:empty) { flex-basis: 100%; }
+#filteredPlayback bdi { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+#episodeStop:hover { background: var(--surface2); }
+.episode-playback input { width: 100%; min-width: 0; height: 36px; accent-color: var(--accent); cursor: pointer; }
+.episode-playback-error:not(:empty) { grid-column: 1 / -1; padding-bottom: 4px; }
 .episode-playback-error:empty { display: none; }
+@media (max-width: 600px) {
+  .episode-playback:not([hidden]) {
+    grid-template-columns: auto minmax(0, 1fr) 44px;
+    padding-top: 2px;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  #filteredPlayback { grid-column: 1 / 3; }
+  #episodeStop { grid-column: 3; grid-row: 1; }
+  #episodeDuration { text-align: center; }
+}
 .episode-playback-error, .field-error { color: var(--danger-text); font-size: 0.82rem; }
 .form-group [aria-invalid="true"] { border-color: var(--danger); }
 @media (hover: hover) and (pointer: fine) {
@@ -834,7 +873,7 @@ header h1 {
   .episode-item .episode-grid { padding-bottom: 4px; }
   .episode-title { font-size: 0.88rem; }
   .episode-meta { font-size: 0.76rem; }
-  .episode-panel:not([hidden]), .episode-playback:not([hidden]) { padding-inline: 8px; }
+  .episode-panel:not([hidden]) { padding-inline: 8px; }
   .episode-panel > div { flex-basis: 100%; }
 }
 @media (min-width: 380px) and (max-width: 600px) {
