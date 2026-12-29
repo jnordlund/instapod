@@ -374,7 +374,7 @@ function applyEpisodeFilters() {
   }
   document.getElementById('episodeMatches').textContent = query || filter ? matches + ' of ' + episodesById.size : '';
   document.getElementById('episodeNoMatches').hidden = !episodesById.size || matches > 0 || pendingDeletes.size > 0 || (!query && !filter);
-  attachEpisodePlayer();
+  syncEpisodePlayer();
 }
 
 function clearEpisodeFilters() {
@@ -865,12 +865,13 @@ function syncPlayButton() {
   if (playingEpisodeId === null) return;
   const playing = !episodeAudio.paused && !episodeAudio.error;
   const rowButton = document.getElementById('episode-' + playingEpisodeId)?.querySelector('.episode-play');
-  for (const button of [rowButton, filteredPlayback]) {
+  for (const button of [rowButton, episodePlayer.hidden ? null : filteredPlayback]) {
     if (!button || button.hidden) continue;
     button.dataset.playing = String(playing);
-    button.title = playing ? 'Pause episode' : 'Play episode';
+    const action = playing ? 'Pause episode' : 'Play episode';
     const title = button.querySelector('bdi')?.textContent;
-    button.setAttribute('aria-label', title ? button.title + ' · ' + title : button.title);
+    button.title = title ? action + ' · ' + title : action;
+    button.setAttribute('aria-label', button.title);
     button.firstElementChild.innerHTML = episodeIcon(playing ? 'pause' : 'play');
   }
 }
@@ -898,30 +899,44 @@ episodeAudio.addEventListener('error', () => {
   episodeAudioError.textContent = 'Could not load episode audio. It may be missing or your session may have expired.';
 });
 
-// Only move the controls. Keep the audio element mounted when polling replaces the list.
-function attachEpisodePlayer() {
+// Keep controls outside the tab panels so a filter, tab change or poll cannot detach them.
+function syncEpisodePlayer() {
   if (playingEpisodeId === null) return;
   const row = document.getElementById('episode-' + playingEpisodeId);
   if (!row) return stopEpisodePlayback();
-  filteredPlayback.hidden = !row.hidden;
-  if (row.hidden) {
-    filteredPlayback.dataset.episodeId = playingEpisodeId;
-    filteredPlayback.querySelector('bdi').textContent = row.querySelector('.episode-title').textContent;
-    episodeList.before(episodePlayer);
-  } else {
-    row.querySelector('.episode-grid').after(episodePlayer);
-  }
+  filteredPlayback.dataset.episodeId = playingEpisodeId;
+  filteredPlayback.querySelector('bdi').textContent = row.querySelector('.episode-title').textContent;
   episodePlayer.hidden = false;
   syncPlayButton();
   syncPlaybackTime();
 }
 
 function stopEpisodePlayback() {
-  playingEpisodeId = null;
-  episodePlayer.hidden = true;
-  episodeList.after(episodePlayer);
+  if (document.activeElement?.closest('#episodePlayer')) {
+    document.querySelector('.tab.active').focus({ preventScroll: !document.activeElement.matches(':focus-visible') });
+  }
   episodeAudio.removeAttribute('src');
   episodeAudio.load();
+  episodePlayer.hidden = true;
+  syncPlayButton();
+  playingEpisodeId = null;
+}
+
+function initEpisodePlayer() {
+  // Reserve the actual height, including wrapped error messages and the mobile safe area.
+  new ResizeObserver(() => {
+    const height = episodePlayer.offsetHeight;
+    document.documentElement.style.setProperty('--player-space', height ? height + 16 + 'px' : '0px');
+    if (height) revealControl(document.activeElement);
+  }).observe(episodePlayer);
+
+  function revealControl(control) {
+    if (episodePlayer.hidden || !control.matches(':focus-visible') || control.closest('dialog, #episodePlayer')) return;
+    if (control.getBoundingClientRect().bottom > episodePlayer.getBoundingClientRect().top - 4) {
+      control.scrollIntoView({ block: 'nearest' });
+    }
+  }
+  document.addEventListener('focusin', event => revealControl(event.target));
 }
 
 function playEpisode(button) {
@@ -932,7 +947,7 @@ function playEpisode(button) {
     syncPlayButton();
     playingEpisodeId = id;
     episodeAudio.src = '/api/episodes/' + id + '/audio';
-    attachEpisodePlayer();
+    syncEpisodePlayer();
   } else if (!episodeAudio.paused) {
     episodeAudio.pause();
     return;
@@ -2285,6 +2300,7 @@ async function doLogout() {
 
 // ── Init ──
 initTabs();
+initEpisodePlayer();
 loadStatus();
 loadEpisodes();
 loadLogs(true);

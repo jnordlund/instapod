@@ -56,6 +56,16 @@
     </div>
   </div>
 
+  <audio id="episodeAudio" preload="none"></audio>
+  <section id="episodePlayer" class="episode-playback" aria-label="Episode player" hidden>
+    <button id="filteredPlayback" type="button" onclick="playEpisode(this)"><span></span><bdi></bdi></button>
+    <span id="episodeElapsed">0:00</span>
+    <input type="range" id="episodeSeek" min="0" value="0" aria-label="Playback position">
+    <span id="episodeDuration"></span>
+    <button id="episodeStop" type="button" aria-label="Stop and close player" title="Stop and close player" onclick="stopEpisodePlayback()">×</button>
+    <div id="episodeAudioError" class="episode-playback-error" role="status"></div>
+  </section>
+
   <!-- Tabs -->
   <div class="tabs" role="tablist" aria-label="Admin" id="adminTabs">
     <button type="button" class="tab active" id="tabBtnEpisodes" role="tab" aria-controls="tab-episodes" aria-selected="true" onclick="switchTab('episodes')">Episodes</button>
@@ -260,14 +270,6 @@
       <ul class="episode-list" id="episodeList" aria-labelledby="episodesHeading">
         <li class="empty-state">Loading...</li>
       </ul>
-      <audio id="episodeAudio" preload="none"></audio>
-      <div id="episodePlayer" class="episode-playback" hidden>
-        <button id="filteredPlayback" onclick="playEpisode(this)" hidden><span></span><bdi></bdi></button>
-        <span id="episodeElapsed">0:00</span>
-        <input type="range" id="episodeSeek" min="0" value="0" aria-label="Playback position">
-        <span id="episodeDuration"></span>
-        <div id="episodeAudioError" class="episode-playback-error" role="status"></div>
-      </div>
     </div>
   </div>
 
