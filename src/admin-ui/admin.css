@@ -284,7 +284,7 @@ header h1 {
   header h1 { font-size: 1.45rem; }
   header :is(.btn, .badge) { min-height: 34px; padding-inline: 8px; }
   .status-bar { gap: 4px 12px; padding: 10px 12px; margin-bottom: 6px; }
-  .stat { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+  .stat:not([hidden]) { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
   .stat + .stat { padding-left: 12px; }
   .stat .value { font-size: .95rem; }
   #spotifyCapacity:not([hidden]) { flex: 1 1 100%; padding: 0; border: 0; align-items: center; }
