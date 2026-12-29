@@ -32,11 +32,18 @@ function openConfigSection(section) {
   return () => jumpToConfig(targets[section] || 'instapaperHeading');
 }
 
+// A refreshed timestamp is useful visually, but only announce changes in health.
+function announceHealth(message) {
+  const live = document.getElementById('healthAnnouncement');
+  if (live.textContent !== message) live.textContent = message;
+}
+
 function renderHealth(data) {
   const { imports, scheduler, diagnostics: d } = data;
   const time = value => value ? formatLogTimestamp(value) : 'Never';
   const badge = document.getElementById('statusBadge');
-  badge.textContent = { ok: '● Healthy', degraded: '● Degraded', unhealthy: '● Unhealthy' }[data.status];
+  const health = { ok: 'Healthy', degraded: 'Degraded', unhealthy: 'Unhealthy' }[data.status];
+  if (badge.textContent !== '● ' + health) badge.textContent = '● ' + health;
   badge.className = 'badge ' + { ok: 'ok', degraded: 'warning', unhealthy: 'danger' }[data.status];
   document.getElementById('healthUpdated').textContent = d.refreshedAt ? 'Updated ' + time(d.refreshedAt) : 'Checking…';
   healthMetrics('healthTimes', [
@@ -91,8 +98,18 @@ function renderHealth(data) {
     return provider.lastSuccess ? [name + ' · ' + status, 'Last success ' + time(provider.lastSuccess)] : [name, status];
   });
   const list = document.getElementById('healthWarnings');
-  // Keep the focused action in place while polling.
-  if (list.textContent !== warnings.map(node => node.textContent).join('')) list.replaceChildren(...warnings);
+  if (list.textContent !== warnings.map(node => node.textContent).join('')) {
+    const focused = list.contains(document.activeElement) ? document.activeElement.parentElement.textContent : null;
+    list.replaceChildren(...warnings);
+    if (focused) {
+      const row = warnings.find(node => node.textContent === focused);
+      (row?.querySelector('button') || document.getElementById('healthHeading')).focus();
+    }
+  }
+
+  const count = warnings.length;
+  const summary = count ? ' ' + count + (count === 1 ? ' warning.' : ' warnings.') : '';
+  announceHealth('System health: ' + health + '.' + summary);
 
   healthMetrics('healthDetails', [
     ...metrics,
@@ -120,9 +137,11 @@ async function loadHealth() {
     if (version !== healthVersion || error.message === 'auth') return;
     if (audioReview.open) clearAudioReview('Could not refresh files. Retrying…');
     const badge = document.getElementById('statusBadge');
-    badge.textContent = 'Health unknown';
+    if (badge.textContent !== 'Health unknown') badge.textContent = 'Health unknown';
     badge.className = 'badge warning';
-    document.getElementById('healthUpdated').textContent = 'Could not refresh health. Retrying…';
+    const message = 'Could not refresh health. Retrying…';
+    document.getElementById('healthUpdated').textContent = message;
+    announceHealth(message);
   }
 }
 

@@ -61,6 +61,7 @@ function switchTab(name, focus = true) {
     loadImports();
     if (typeof loadHealth === 'function') loadHealth();
   }
+  if (name !== 'config') document.getElementById('providerReturn').hidden = true;
 }
 
 // ── Toast notifications ──

@@ -82,3 +82,21 @@
 #recoveryActions select { max-width: 100%; }
 #recoveryResult { white-space: pre-line; line-height: 1.6; margin-top: 10px; }
 #recoveryResult button { display: block; margin-top: 12px; }
+
+#healthAnnouncement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#providerList > li > .provider-actions { flex: 0 1 auto; display: flex; flex-wrap: wrap; gap: 8px; }
+.provider-settings { background: var(--accent-soft); color: var(--accent-text); }
+.provider-settings:hover { background: var(--accent-soft-hover); }
+#providerReturn { background: var(--accent-soft); }
+@media (max-width: 54rem) {
+  .config-nav:has(#providerReturn:not([hidden])) { display: flex; align-items: center; gap: 4px; }
+  #providerReturn, #providerReturn:not([hidden]) + #configMenu { flex: 1 1 0; width: auto; }
+}
+@media (min-width: 54.01rem) {
+  #tab-config:has(#providerReturn:not([hidden])) .card :is(h2, input, select, textarea, summary, button, a) {
+    scroll-margin-block-start: 120px;
+  }
+}
+@media (max-width: 600px), (pointer: coarse) {
+  #providerList .btn { min-height: 44px; }
+}

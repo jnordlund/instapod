@@ -95,7 +95,8 @@
     <section class="card" id="healthPanel" aria-labelledby="healthHeading">
       <div class="history-heading">
         <h2 id="healthHeading" tabindex="-1">System health</h2>
-        <span class="form-help" id="healthUpdated" role="status">Checking…</span>
+        <span class="form-help" id="healthUpdated">Checking…</span>
+        <span id="healthAnnouncement" role="status" aria-atomic="true"></span>
       </div>
       <dl id="healthTimes" class="health-grid"></dl>
       <p class="history-stats" id="healthOutcome"></p>
@@ -323,6 +324,7 @@
   <!-- Config tab -->
   <div class="tab-content" id="tab-config">
     <nav class="config-nav" aria-label="Configuration sections">
+      <button type="button" id="providerReturn" hidden>← Back to Imports</button>
       <button type="button" id="configMenu" aria-expanded="false" aria-controls="configSections">Jump to section</button>
       <div id="configSections">
         <button type="button" aria-controls="instapaperHeading">Instapaper</button>

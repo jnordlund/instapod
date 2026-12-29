@@ -207,6 +207,50 @@ describe("import controls", () => {
         expect(fetch).toHaveBeenCalledOnce();
     });
 
+    it.each([
+        ["instapaper", "instapaperHeading"],
+        ["translation", "translationHeading"],
+        ["openai", "ttsHeading"],
+        ["edge-tts", "ttsHeading"],
+    ])("opens %s settings without changing drafts or initiating a paid check", async (service, heading) => {
+        const { ui, get, fetch, confirm } = controls();
+        const draft = get("cfg-tts-provider");
+        draft.value = "edge-tts";
+        const providers = [{ service, reason: "quota", retryAt: null, deferred: 2 }];
+        fetch.mockImplementation(() => Promise.resolve(Response.json({ providers, deleted: [], runs: [] })));
+        await ui.loadImports();
+        const list = get("providerList");
+        expect(list.text).toContain("billing");
+        const settings = list.buttons[1];
+        expect(settings.text).toBe("Open settings");
+        expect(settings.dataset).toHaveProperty("navigation", "true");
+        await ui.loadImports();
+        expect(list.buttons[1]).toBe(settings);
+        settings.click!();
+        expect(get(heading).focus).toHaveBeenCalledOnce();
+        expect(get("providerReturn").hidden).toBe(false);
+        expect(get("providerReturn").dataset).toHaveProperty("service", service);
+        expect(draft.value).toBe("edge-tts");
+        expect(confirm).not.toHaveBeenCalled();
+        expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("announces health transitions once and keeps timestamps outside the live region", () => {
+        expect(asset("index.html")).toContain('id="healthUpdated">');
+        expect(asset("index.html")).toContain('id="healthAnnouncement" role="status"');
+        const writes: string[] = [];
+        const live = {
+            set textContent(text: string) { writes.push(text); },
+            get textContent() { return writes.at(-1) || ""; },
+        };
+        const announce = new Script(asset("health.js").split("let healthVersion")[0] + "\nannounceHealth")
+            .runInNewContext({ document: { getElementById: () => live } });
+        announce("Degraded");
+        announce("Degraded");
+        announce("Healthy");
+        expect(writes).toEqual(["Degraded", "Healthy"]);
+    });
+
     it("displays a service pause separately and asks before running a paid check", async () => {
         const { ui, get, fetch, confirm } = controls();
         const entry = { service: "translation", reason: "credentials", retryAt: null, deferred: 10 };
