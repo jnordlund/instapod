@@ -374,6 +374,7 @@ async function loadStatus() {
 
 let lastEpisodePayload = '';
 let episodesById = new Map();
+let hasSpotifyEpisodes = false;
 let episodeRequestVersion = 0;
 let playingEpisodeId = null;
 const episodeList = document.getElementById('episodeList');
@@ -403,10 +404,28 @@ function sortedEpisodes(episodes, order) {
     : Date.parse(a.pubDate) - Date.parse(b.pubDate)));
 }
 
+function showEpisodeOptions(open = document.getElementById('episodeOptions').hidden) {
+  document.getElementById('episodeOptions').hidden = !open;
+  document.getElementById('episodeOptionsBtn').setAttribute('aria-expanded', String(open));
+}
+
+function resetEpisodeOptions() {
+  episodeSpotifyFilter.value = '';
+  episodeSort.value = 'newest';
+  renderEpisodeList();
+  document.getElementById('episodeOptionsBtn').focus();
+}
+
 function syncSpotifyFilter() {
   // Keep active filters reachable if the last matching upload disappears during polling.
-  document.getElementById('episodeSpotifyControl').hidden = !currentConfig?.spotify_upload?.enabled &&
-    document.getElementById('spotifyColumn').hidden && !episodeSpotifyFilter.value;
+  const spotify = currentConfig?.spotify_upload?.enabled || episodeSpotifyFilter.value || hasSpotifyEpisodes;
+  document.getElementById('episodeSpotifyControl').hidden = !spotify;
+  document.getElementById('episodeOptionsBtn').textContent = spotify ? 'Sort & filter' : 'Sort';
+  const criteria = [];
+  if (episodeSpotifyFilter.value) criteria.push('Spotify · ' + episodeSpotifyFilter.selectedOptions[0].textContent);
+  if (episodeSort.value && episodeSort.value !== 'newest') criteria.push(episodeSort.selectedOptions[0].textContent);
+  document.getElementById('episodeSelection').hidden = !criteria.length;
+  document.getElementById('episodeCriteria').textContent = criteria.join(' · ');
 }
 
 function applyEpisodeFilters() {
@@ -521,9 +540,9 @@ function regenerationStatus(job) {
 
 function renderSpotifyStatus(ep, id, status) {
   if (!status) return '';
-  const content = episodeIcon(status.icon) + '<span>' + status.label + '</span>';
+  const content = episodeIcon(status.icon) + '<span>Spotify · ' + status.label + '</span>';
   if (status.action) {
-    return `<button class="episode-status episode-review${status.filter === 'handled' ? ' episode-handled' : ''}" title="${status.title}" aria-label="${status.label} · ${status.title}"
+    return `<button class="episode-status episode-review${status.filter === 'handled' ? ' episode-handled' : ''}" title="${status.title}" aria-label="Spotify · ${status.label}"
       aria-describedby="title-${id}" aria-expanded="false" aria-controls="spotify-${id}"
       onclick="toggleEpisodePanel(this)">${content}${episodeIcon('chevron')}</button>`;
   }
@@ -780,6 +799,7 @@ async function loadEpisodes() {
       if (episodesById.get(current)?.filename !== updated.get(current)?.filename) stopEpisodePlayback();
     }
     episodesById = updated;
+    hasSpotifyEpisodes = episodes.some(ep => ep.spotify || ep.spotifyRetry);
     renderEpisodeList();
   } catch (e) {
     if (e.message === 'auth' || requestVersion !== episodeRequestVersion) return;
@@ -820,7 +840,6 @@ function renderEpisodeList() {
     end: activeEditInput.selectionEnd,
     invalid: activeEditInput.getAttribute('aria-invalid'),
   } : null;
-  document.getElementById('spotifyColumn').hidden = !episodes.some(ep => ep.spotify || ep.spotifyRetry);
   episodeList.innerHTML = episodes.length
     ? episodes.map(renderEpisode).join('')
     : '<li class="empty-state">' + escapeHtml(emptyLibraryMessage()) + '</li>';

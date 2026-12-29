@@ -233,40 +233,45 @@
   <div class="tab-content active" id="tab-episodes">
     <div class="card playlist">
       <div class="library-tools" role="search" aria-label="Episodes">
+        <h2 id="episodesHeading">Episodes <span id="episodeMatches" role="status"></span></h2>
         <div class="form-group">
           <label for="episodeSearch">Search episodes</label>
           <input type="search" id="episodeSearch" placeholder="Title or source" aria-controls="episodeList">
         </div>
-        <div class="form-group" id="episodeSpotifyControl" hidden>
-          <label for="episodeSpotifyFilter">Spotify status</label>
-          <select id="episodeSpotifyFilter" aria-controls="episodeList">
-            <option value="">All</option>
-            <option value="errors">Open errors</option>
-            <option value="handled">Handled</option>
-            <option value="uploaded">Uploaded</option>
-            <option value="active">In progress</option>
-            <option value="review">Needs review</option>
-            <option value="failed">Failed</option>
-            <option value="unverified">Unverified</option>
-            <option value="removed">Removed</option>
-            <option value="none">No status</option>
-          </select>
+        <button type="button" class="btn btn-ghost btn-sm" id="episodeOptionsBtn"
+          aria-controls="episodeOptions" aria-expanded="false" onclick="showEpisodeOptions()">Sort &amp; filter</button>
+        <div id="episodeOptions" hidden>
+          <div class="form-group" id="episodeSpotifyControl" hidden>
+            <label for="episodeSpotifyFilter">Spotify status</label>
+            <select id="episodeSpotifyFilter" aria-controls="episodeList">
+              <option value="">All</option>
+              <option value="errors">Open errors</option>
+              <option value="handled">Handled</option>
+              <option value="uploaded">Uploaded</option>
+              <option value="active">In progress</option>
+              <option value="review">Needs review</option>
+              <option value="failed">Failed</option>
+              <option value="unverified">Unverified</option>
+              <option value="removed">Removed</option>
+              <option value="none">No status</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="episodeSort">Sort by</label>
+            <select id="episodeSort" aria-controls="episodeList">
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="longest">Longest first</option>
+              <option value="shortest">Shortest first</option>
+            </select>
+          </div>
         </div>
-        <div class="form-group">
-          <label for="episodeSort">Sort by</label>
-          <select id="episodeSort" aria-controls="episodeList">
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="longest">Longest first</option>
-            <option value="shortest">Shortest first</option>
-          </select>
-        </div>
-      </div>
-      <div class="episode-grid playlist-heading">
-        <h2 id="episodesHeading">Episodes <span id="episodeMatches" role="status"></span></h2>
-        <span id="spotifyColumn" hidden>Spotify</span>
         <button type="button" class="btn btn-sm" id="subscribeFeed" hidden
           aria-haspopup="dialog" onclick="openSubscription()">Subscribe via RSS</button>
+        <div id="episodeSelection" hidden>
+          <span id="episodeCriteria"></span>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="resetEpisodeOptions()">Reset</button>
+        </div>
       </div>
       <div class="empty-state" id="episodeNoMatches" hidden>
         No matching episodes.

@@ -17,7 +17,8 @@ function library() {
     const writeText = vi.fn();
     const field = () => ({
         value: "", innerHTML: "", textContent: "", disabled: false, hidden: false, dataset: {},
-        open: false, checked: false, select: vi.fn(), listeners: new Map<string, () => void>(),
+        open: false, checked: false, select: vi.fn(), setAttribute: vi.fn(),
+        selectedOptions: [{ textContent: "" }], listeners: new Map<string, () => void>(),
         addEventListener(type: string, handler: () => void) { this.listeners.set(type, handler); },
         querySelector: () => null, querySelectorAll: () => [] as unknown[],
         focus: vi.fn(), showModal: vi.fn(), close: vi.fn(), replaceChildren: vi.fn(),
@@ -39,7 +40,7 @@ function library() {
         episodesById.set(episode.bookmarkId, episode);
         ({
             emptyLibraryMessage, matchesEpisode, sortedEpisodes, episodeSource, renderEpisode, loadEpisodes,
-            copyFeedUrl, openSubscription, updateFeedAccessPreview, clearEpisodeFilters,
+            copyFeedUrl, openSubscription, updateFeedAccessPreview, clearEpisodeFilters, showEpisodeOptions, resetEpisodeOptions,
             snapshot(config, feedUrl) {
                 currentConfig = config;
                 onboardingStatus = { feedUrl };
@@ -157,6 +158,32 @@ describe("episode library", () => {
         expect(get("episodeSpotifyControl").hidden).toBe(true);
     });
 
+    it("keeps a collapsed Spotify filter and sort visible and resets both without losing the search", async () => {
+        const { ui, get, fetch } = library();
+        const button = get("episodeOptionsBtn");
+        ui.showEpisodeOptions(true);
+        expect(button.setAttribute).toHaveBeenCalledWith("aria-expanded", "true");
+        get("episodeSearch").value = "Daily";
+        get("episodeSpotifyFilter").value = "failed";
+        get("episodeSpotifyFilter").selectedOptions[0].textContent = "Failed";
+        get("episodeSort").value = "longest";
+        get("episodeSort").selectedOptions[0].textContent = "Longest first";
+        fetch.mockResolvedValueOnce(Response.json([episode]));
+        await ui.loadEpisodes();
+        ui.showEpisodeOptions();
+        expect(button.setAttribute).toHaveBeenLastCalledWith("aria-expanded", "false");
+        expect(get("episodeOptions").hidden).toBe(true);
+        expect(get("episodeSelection").hidden).toBe(false);
+        expect(get("episodeCriteria").textContent).toBe("Spotify · Failed · Longest first");
+        expect(get("episode-a").hidden).toBe(true);
+        ui.resetEpisodeOptions();
+        expect(get("episodeSelection").hidden).toBe(true);
+        expect(get("episodeSearch").value).toBe("Daily");
+        expect(get("episodeSort").value).toBe("newest");
+        expect(get("episode-a").hidden).toBe(false);
+        expect(button.focus).toHaveBeenCalledOnce();
+    });
+
     it("keeps the query and Spotify filter through polling, searching both titles and sources", async () => {
         const { ui, fetch, get } = library();
         get("episodeSearch").value = "  åLAND  ";
@@ -199,6 +226,7 @@ describe("episode library", () => {
         const handled = { ...known, spotifyReviewId: undefined, spotify: { ...known.spotify, errorHandledAt: episode.pubDate } };
         expect([episode, failed, known, handled].filter(ep => ui.matchesEpisode(ep, "", "errors"))).toEqual([failed, known]);
         expect(ui.matchesEpisode(handled, "", "handled")).toBe(true);
+        expect(ui.renderEpisode(failed)).toContain("Spotify · Failed");
         expect(ui.renderEpisode(failed)).toContain("No Spotify ID saved");
         expect(ui.renderEpisode(failed)).toContain("Retry upload");
         expect(ui.renderEpisode(known)).toContain("Mark as handled");
