@@ -67,7 +67,7 @@ Open `http://localhost:8080/admin`, set an admin password, and complete the **Se
 
 ### 4. First-run setup
 
-The Setup tab asks for the minimum required configuration:
+Setup opens the first incomplete section. Save progress at any time to move to the next missing field. Before you finish, check which articles will be imported and the limit per run. You can change these under **Configuration → Filters** and **Configuration → Schedule**.
 
 1. **Instapaper** — username, password, consumer key, and consumer secret
 2. **Translation** — OpenAI-compatible API base, API key, model, and target language

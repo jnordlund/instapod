@@ -10,7 +10,7 @@ const steps = [
 ];
 
 // Load the same handlers as /admin without starting any polls or provider calls.
-function setup(key = "") {
+function setup(key = "", tags: string[] = [], limit = 10) {
     const field = (id: string) => ({
         id, value: "", textContent: "", innerHTML: "", hidden: false, disabled: false, open: false,
         dataset: {} as Record<string, string>, focus: vi.fn(), getClientRects: () => [], classList: { contains: () => false },
@@ -35,10 +35,10 @@ function setup(key = "") {
         createElement: () => ({ textContent: "", get innerHTML() { return this.textContent.replaceAll("<", "&lt;"); } }),
     };
     const ui = new Script(js.split("// ── Init ──")[0] + `
-        currentConfig = { translation: { api_key: key } };
+        currentConfig = { instapaper: { username: "" }, translation: { api_key: key }, filters: { tags }, schedule: { max_articles_per_run: limit } };
         importStatus = "idle";
-        ({ renderOnboardingStatus, updateRunControls, showFieldErrors, setupFieldId })
-    `).runInNewContext({ document, key, ADMIN_DEFAULTS: {} });
+        ({ renderOnboardingStatus, updateSetupGuide, updateRunControls, showFieldErrors, setupFieldId, currentConfig })
+    `).runInNewContext({ document, key, tags, limit, ADMIN_DEFAULTS: {} });
     return { ui, apiKey, section, get };
 }
 
@@ -60,6 +60,51 @@ describe("first-run setup", () => {
         section.open = false;
         ui.showFieldErrors({ fieldErrors: { "translation.api_key": "Invalid key" } }, ui.setupFieldId);
         expect(section.open).toBe(true);
+    });
+
+    it("opens one incomplete section and advances after saving without changing manual disclosures on a poll", () => {
+        const { ui, apiKey, section, get } = setup("", ["listen", "commute"], 4);
+        const account = get("instapaper");
+        const username = get("setup-instapaper-username");
+        account.dataset.step = "instapaper";
+        account.querySelector = () => get("accountStatus");
+        account.querySelectorAll = () => [username];
+        username.closest = () => account;
+        get("tab-setup").querySelectorAll = (selector?: string) =>
+            selector === "input" ? [username, apiKey] : [account, section];
+
+        const status = { runnable: false, steps };
+        ui.renderOnboardingStatus(status);
+        expect(account.open).toBe(true);
+        expect(section.open).toBe(false);
+        expect(get("setupNext").textContent).toBe("Add Instapaper username");
+        expect(get("setupSaveBtn").hidden).toBe(true);
+        expect(get("setupScope").textContent).toBe("Tags “listen” or “commute” · Up to 4 per run");
+        expect(get("setupRunHint").textContent).toContain("scheduled imports");
+        expect(get("setupRunHint").textContent).toContain("Fees may apply");
+
+        username.value = "reader";
+        ui.renderOnboardingStatus(status);
+        expect(get("setupNext").hidden).toBe(true);
+        expect(get("setupSaveBtn").textContent).toBe("Save progress");
+        expect(section.open).toBe(false);
+        account.open = false;
+        ui.currentConfig.instapaper.username = username.value;
+        ui.updateSetupGuide(true);
+        expect(section.open).toBe(true);
+        expect(apiKey.focus).toHaveBeenCalledOnce();
+        ui.renderOnboardingStatus(status);
+        expect(account.open).toBe(false);
+        expect(apiKey.focus).toHaveBeenCalledOnce();
+    });
+
+    it("keeps narration setup reachable after the article and feed settings are filled", () => {
+        const { ui, get } = setup("saved");
+        ui.renderOnboardingStatus({ runnable: false, steps: [{ id: "tts", label: "Narration", status: "missing", required: true }] });
+        expect(get("setupScope").textContent).toContain("All eligible articles");
+        expect(get("setupNext").textContent).toBe("Configure narration");
+        get("setupNext").onclick();
+        expect(get("cfg-tts-provider").focus).toHaveBeenCalledOnce();
     });
 
     it("offers save instead of starting either import with unsaved edits", () => {

@@ -123,7 +123,7 @@ header h1 {
 #tab-setup { overflow-wrap: anywhere; }
 #tab-setup [hidden] { display: none; }
 #tab-setup summary { cursor: pointer; color: var(--accent-text); }
-#tab-setup :is(summary, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#tab-setup :is(summary, button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 #tab-setup .btn { min-height: 40px; }
 .setup-overview {
   display: grid;
@@ -147,16 +147,26 @@ header h1 {
 #setupProgress::-webkit-progress-bar { background: var(--surface2); }
 #setupProgress::-webkit-progress-value { background: var(--accent); }
 #setupProgress::-moz-progress-bar { background: var(--accent); }
-#setupDetails { grid-column: 1 / -1; }
-#setupDetails summary { width: fit-content; padding-block: 4px; font-weight: 500; }
+#setupDetails[open] { grid-column: 1 / -1; }
+#setupDetails summary { width: fit-content; padding-block: 10px; font-weight: 500; }
 #setupDetails ul:not(:empty) { margin: 8px 0 0 18px; }
 #setupBlockers { color: var(--warning); }
 .setup-section { padding-block: 0; }
+.setup-section[open] { border-color: var(--accent); }
+.setup-credentials { grid-column: 1 / -1; }
+.setup-credentials a { color: var(--accent-text); text-underline-offset: 3px; }
+#setupInstapaperTestResult:empty { display: none; }
+#tab-setup .form-group input:not(:focus, [aria-invalid]) {
+  border-color: color-mix(in srgb, var(--text2) 76%, var(--surface));
+}
+#tab-setup .form-group [aria-invalid="true"] { border-color: var(--danger); }
+#setupScope { font-size: .85rem; font-weight: 500; color: var(--text); }
+#setupRunHint { margin-top: 2px; font-size: .82rem; }
 .setup-section summary { padding-block: 16px; font-weight: 600; }
 .setup-section summary span { float: right; font-size: .82rem; font-weight: 500; color: var(--text2); }
 .setup-section .form-grid { padding-bottom: 20px; }
 .setup-section .form-group, .setup-section input { min-width: 0; }
-.setup-section :is(input, button, summary) { scroll-margin-block: 80px 120px; }
+.setup-section :is(input, button, summary, a) { scroll-margin-block: 72px calc(180px + var(--player-space, 0px)); }
 .setup-actions {
   position: sticky;
   bottom: calc(8px + var(--player-space, 0px));
@@ -171,12 +181,20 @@ header h1 {
 .setup-actions > div { flex: 1 1 10rem; }
 @media (max-width: 600px) {
   #tab-setup .card { padding-inline: 16px; margin-bottom: 12px; }
-  .setup-overview { grid-template-columns: 1fr; padding-block: 16px 10px; }
+  .setup-overview { gap: 4px 12px; padding-block: 16px; }
+  .setup-actions { padding-block: 10px; bottom: var(--player-space, 0px); gap: 8px; }
+  .setup-actions .btn { flex: 1 1 100%; }
+  .setup-section .form-grid { gap: 10px; }
   #tab-setup :is(.btn, input) { min-height: 44px; }
   .setup-section input { font-size: 1rem; }
+  .setup-section summary { font-size: .95rem; }
+}
+@media (max-width: 380px) {
+  .setup-overview { grid-template-columns: 1fr; padding-bottom: 6px; }
   .setup-section summary span { float: none; display: block; margin-left: 1.25rem; }
 }
-@media (max-height: 520px) {
+.setup-actions:has(#setupSaveResult:not(:empty)) { position: static; }
+@media (max-height: 620px) {
   .setup-actions { position: static; }
 }
 
