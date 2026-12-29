@@ -23,9 +23,13 @@ function reviewSpotifyErrors() {
   loadEpisodes();
 }
 
-function showSpotifyConnection() {
-  switchTab('config');
-  document.getElementById('spotifyHeading').focus();
+function openConfigSection(section) {
+  const targets = {
+    instapaper: 'instapaperHeading', translation: 'translationHeading', openai: 'translationHeading',
+    tts: 'ttsHeading', spotify_upload: 'spotifyHeading', spotify: 'spotifyHeading',
+    schedule: 'scheduleHeading', server: 'feedHeading', feed: 'feedHeading', feed_access: 'accessHeading',
+  };
+  return () => jumpToConfig(targets[section] || 'instapaperHeading');
 }
 
 function renderHealth(data) {
@@ -62,8 +66,8 @@ function renderHealth(data) {
     warnings.push(row);
   }
   if (d.recoveryMode) warn('Imports are paused. Open Library recovery above to review your library and backups.', 'logs', 'Review logs');
-  if (d.configurationProblems.length) warn('Check settings for ' + d.configurationProblems.join(', ') + '.', 'config', 'Open configuration');
-  if (d.missed) warn('A scheduled run was missed. Check for a long-running job or review the schedule.', 'config', 'Check schedule');
+  if (d.configurationProblems.length) warn('Check settings for ' + d.configurationProblems.join(', ') + '.', openConfigSection(d.configurationProblems[0]), 'Open configuration');
+  if (d.missed) warn('A scheduled run was missed. Check for a long-running job or review the schedule.', openConfigSection('schedule'), 'Check schedule');
   if (d.lastAutomaticOutcome === 'blocked' && !d.recoveryMode) warn('Automatic import could not start or finish. Check access and storage.', 'logs', 'Review logs');
   if (d.backup.status === 'error') warn('Backup failed. Check destination space and permissions before retrying.', 'logs', 'Review logs');
   if (d.lowDisk || (data.storage.status === 'unhealthy' && !d.recoveryMode)) warn('Check available space and write access to the data and audio directories.', 'logs', 'Review logs');
@@ -80,8 +84,8 @@ function renderHealth(data) {
   const metrics = d.providers.map(provider => {
     const name = names[provider.name];
     if (provider.status === 'error') {
-      if (provider.name === 'spotify') warn('The last Spotify service call failed.', showSpotifyConnection, 'Check Spotify connection');
-      else warn(name + ' failed. Check credentials and service availability.', 'config', 'Check configuration');
+      if (provider.name === 'spotify') warn('The last Spotify service call failed.', openConfigSection('spotify'), 'Check Spotify connection');
+      else warn(name + ' failed. Check credentials and service availability.', openConfigSection(provider.name), 'Check configuration');
     }
     const status = { disabled: 'Disabled', unknown: 'No calls observed', error: 'Error', ok: 'OK' }[provider.status];
     return provider.lastSuccess ? [name + ' · ' + status, 'Last success ' + time(provider.lastSuccess)] : [name, status];

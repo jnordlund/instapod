@@ -306,25 +306,38 @@
 
   <!-- Config tab -->
   <div class="tab-content" id="tab-config">
+    <nav class="config-nav" aria-label="Configuration sections">
+      <button type="button" id="configMenu" aria-expanded="false" aria-controls="configSections">Jump to section</button>
+      <div id="configSections">
+        <button type="button" aria-controls="instapaperHeading">Instapaper</button>
+        <button type="button" aria-controls="filtersHeading">Filters</button>
+        <button type="button" aria-controls="translationHeading">Translation</button>
+        <button type="button" aria-controls="ttsHeading">Narration</button>
+        <button type="button" aria-controls="spotifyHeading">Spotify</button>
+        <button type="button" aria-controls="scheduleHeading">Schedule</button>
+        <button type="button" aria-controls="feedHeading">Server &amp; feed</button>
+        <button type="button" aria-controls="accessHeading">Access &amp; security</button>
+      </div>
+    </nav>
 
     <!-- Instapaper -->
     <div class="card">
-      <h2>Instapaper</h2>
+      <h2 tabindex="-1" id="instapaperHeading">Instapaper</h2>
       <div class="form-grid">
         <div class="form-group">
-          <label>Username</label>
-          <input type="text" id="cfg-instapaper-username">
+          <label for="cfg-instapaper-username">Username</label>
+          <input type="text" id="cfg-instapaper-username" autocomplete="username">
         </div>
         <div class="form-group">
-          <label>Password</label>
-          <input type="password" id="cfg-instapaper-password">
+          <label for="cfg-instapaper-password">Password</label>
+          <input type="password" id="cfg-instapaper-password" autocomplete="current-password">
         </div>
         <div class="form-group">
-          <label>Consumer Key</label>
+          <label for="cfg-instapaper-consumer_key">Consumer Key</label>
           <input type="text" id="cfg-instapaper-consumer_key">
         </div>
         <div class="form-group">
-          <label>Consumer Secret</label>
+          <label for="cfg-instapaper-consumer_secret">Consumer Secret</label>
           <input type="password" id="cfg-instapaper-consumer_secret">
         </div>
         <div class="form-group full" style="align-items:flex-start;">
@@ -336,10 +349,10 @@
 
     <!-- Filters -->
     <div class="card">
-      <h2>Filters</h2>
+      <h2 tabindex="-1" id="filtersHeading">Filters</h2>
       <div class="form-grid">
         <div class="form-group full">
-          <label>Tags (comma-separated)</label>
+          <label for="cfg-filters-tags">Tags (comma-separated)</label>
           <input type="text" id="cfg-filters-tags" placeholder="e.g. pod, tech">
         </div>
       </div>
@@ -347,32 +360,32 @@
 
     <!-- Translation -->
     <div class="card">
-      <h2>Translation</h2>
+      <h2 tabindex="-1" id="translationHeading">Translation</h2>
       <div class="form-grid">
         <div class="form-group">
-          <label>API Base URL</label>
+          <label for="cfg-translation-api_base">API Base URL</label>
           <input type="url" id="cfg-translation-api_base">
         </div>
         <div class="form-group">
-          <label>API Key</label>
+          <label for="cfg-translation-api_key">API Key</label>
           <input type="password" id="cfg-translation-api_key">
         </div>
         <div class="form-group">
-          <label>Model</label>
+          <label for="cfg-translation-model">Model</label>
           <input type="text" id="cfg-translation-model">
         </div>
         <div class="form-group">
-          <label>Target Language</label>
+          <label for="cfg-translation-target_language">Target Language</label>
           <input type="text" id="cfg-translation-target_language">
         </div>
         <div class="form-group full">
-          <label>Title Prompt</label>
+          <label for="cfg-translation-title_prompt">Title Prompt</label>
           <textarea id="cfg-translation-title_prompt" rows="3"></textarea>
         </div>
         <div class="form-group full">
-          <label>Text Prompt</label>
-          <textarea id="cfg-translation-text_prompt" rows="5"></textarea>
-          <div class="form-help">Use <code>{{target_language}}</code> to insert the selected target language.</div>
+          <label for="cfg-translation-text_prompt">Text Prompt</label>
+          <textarea id="cfg-translation-text_prompt" aria-describedby="translationPromptHelp" rows="5"></textarea>
+          <div class="form-help" id="translationPromptHelp">Use <code>{{target_language}}</code> to insert the selected target language.</div>
         </div>
         <div class="form-group full" style="align-items:flex-start;">
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -386,16 +399,16 @@
 
     <!-- TTS -->
     <div class="card" id="tts-settings">
-      <h2>Text-to-Speech</h2>
+      <h2 tabindex="-1" id="ttsHeading">Text-to-Speech</h2>
       <div class="form-grid">
         <div class="form-group">
           <label for="cfg-tts-provider">Provider</label>
-          <select id="cfg-tts-provider" onchange="updateTtsFields()">
+          <select id="cfg-tts-provider" aria-describedby="ttsProviderHelp" onchange="updateTtsFields()">
             <option value="edge-tts">Edge TTS (default)</option>
             <option value="openai">OpenAI / compatible</option>
           </select>
         </div>
-        <div class="form-group full"><div class="form-help">Changes apply from the next run. Existing episodes keep their audio. Voices are AI-generated.</div></div>
+        <div class="form-group full"><div class="form-help" id="ttsProviderHelp">Changes apply from the next run. Existing episodes keep their audio. Voices are AI-generated.</div></div>
       </div>
       <div class="form-grid" id="tts-edge-fields">
         <div class="form-group">
@@ -414,10 +427,10 @@
       <div class="form-grid" id="tts-openai-fields" style="display:none">
         <div class="form-group">
           <label for="cfg-tts-openai-api_mode">API Mode</label>
-          <select id="cfg-tts-openai-api_mode" onchange="changeTtsApiMode()">
-            <option value="audio-chat">Audio Chat Completions (OpenAI)</option>
-            <option value="speech">Speech API (compatible services)</option>
-            <option value="realtime">Realtime (OpenAI / compatible WebSocket)</option>
+          <select id="cfg-tts-openai-api_mode" aria-describedby="tts-mode-help tts-narration-help" onchange="changeTtsApiMode()">
+            <option value="audio-chat">Audio Chat Completions</option>
+            <option value="speech">Speech API</option>
+            <option value="realtime">Realtime (WebSocket)</option>
           </select>
         </div>
         <div class="form-group">
@@ -426,13 +439,13 @@
         </div>
         <div class="form-group full">
           <label for="cfg-tts-openai-api_key">TTS API Key</label>
-          <input type="password" id="cfg-tts-openai-api_key" autocomplete="off">
-          <div class="form-help">Separate from translation. Leave empty for local services that do not require authentication.</div>
+          <input type="password" id="cfg-tts-openai-api_key" aria-describedby="ttsKeyHelp" autocomplete="off">
+          <div class="form-help" id="ttsKeyHelp">Separate from translation. Leave empty for local services that do not require authentication.</div>
         </div>
         <div class="form-group">
           <label for="cfg-tts-openai-model">TTS Model</label>
           <div class="tts-model-picker">
-            <input type="text" id="cfg-tts-openai-model" list="tts-model-suggestions" placeholder="gpt-audio-1.5">
+            <input type="text" id="cfg-tts-openai-model" aria-describedby="tts-models-status tts-mode-help" list="tts-model-suggestions" placeholder="gpt-audio-1.5">
             <button type="button" class="btn btn-ghost btn-sm" id="tts-fetch-models-btn" onclick="fetchTtsModels()">Fetch models</button>
           </div>
           <datalist id="tts-model-suggestions"><option value="gpt-audio-1.5"></option><option value="gpt-realtime-2.1-mini"></option></datalist>
@@ -441,19 +454,19 @@
         </div>
         <div class="form-group">
           <label for="cfg-tts-openai-voice">TTS Voice</label>
-          <input type="text" id="cfg-tts-openai-voice" list="tts-voice-suggestions" placeholder="alloy">
+          <input type="text" id="cfg-tts-openai-voice" aria-describedby="tts-voice-help" list="tts-voice-suggestions" placeholder="alloy">
           <datalist id="tts-voice-suggestions"></datalist>
           <div class="form-help" id="tts-voice-help">OpenAI voice suggestions. You can also enter your service's own voice name.</div>
         </div>
         <div class="form-group" id="tts-speed-field">
           <label for="cfg-tts-openai-speed">Speaking Speed</label>
-          <input type="number" id="cfg-tts-openai-speed" min="0.25" max="4" step="0.05">
+          <input type="number" id="cfg-tts-openai-speed" aria-describedby="tts-speed-help" min="0.25" max="4" step="0.05">
           <div class="form-help" id="tts-speed-help"></div>
         </div>
         <div class="form-group full">
           <label for="cfg-tts-openai-instructions">Voice Instructions (optional)</label>
-          <textarea id="cfg-tts-openai-instructions" rows="3" maxlength="4096" placeholder="Read calmly and clearly."></textarea>
-          <div class="form-help">Describe delivery and tone. Speech API services must support instructions when provided.</div>
+          <textarea id="cfg-tts-openai-instructions" aria-describedby="ttsInstructionsHelp" rows="3" maxlength="4096" placeholder="Read calmly and clearly."></textarea>
+          <div class="form-help" id="ttsInstructionsHelp">Describe delivery and tone. Speech API services must support instructions when provided.</div>
         </div>
         <div class="form-group full"><div class="form-help" id="tts-narration-help">The model controls natural spoken delivery. Audio Chat and Realtime accept generated audio without comparing its transcript to the article.</div></div>
       </div>
@@ -547,17 +560,17 @@
         </div>
         <div class="form-group">
           <label for="cfg-spotify-summary">Summary template</label>
-          <input type="text" id="cfg-spotify-summary" placeholder="Use the language default">
-          <div class="form-help">Available placeholders: <code>{{title}}</code>, <code>{{source}}</code>.</div>
+          <input type="text" id="cfg-spotify-summary" aria-describedby="spotifySummaryHelp" placeholder="Use the language default">
+          <div class="form-help" id="spotifySummaryHelp">Available placeholders: <code>{{title}}</code>, <code>{{source}}</code>.</div>
         </div>
         <div class="spotify-limit">
           <div class="form-group">
             <label for="cfg-spotify-episode_limit">Episode limit per show</label>
-            <select id="cfg-spotify-episode_limit" {{spotifyLimitDisabled}}>
+            <select id="cfg-spotify-episode_limit" aria-describedby="spotifyLimitHelp" {{spotifyLimitDisabled}}>
               <option value="30">Free · 30 episodes</option>
               <option value="60">Premium · 60 episodes</option>
             </select>
-            <div class="form-help">{{spotifyLimitHelp}}</div>
+            <div class="form-help" id="spotifyLimitHelp">{{spotifyLimitHelp}}</div>
           </div>
           <div>
             <label class="spotify-switch">
@@ -591,11 +604,11 @@
 
     <!-- Schedule -->
     <div class="card">
-      <h2>Schedule</h2>
+      <h2 tabindex="-1" id="scheduleHeading">Schedule</h2>
       <div class="form-grid">
         <div class="form-group">
-          <label>Run Frequency</label>
-          <select id="cfg-schedule-preset" onchange="onSchedulePresetChange()">
+          <label for="cfg-schedule-preset">Run Frequency</label>
+          <select id="cfg-schedule-preset" aria-describedby="cfg-schedule-help" onchange="onSchedulePresetChange()">
             <option value="*/5 * * * *">Every 5 minutes</option>
             <option value="*/15 * * * *">Every 15 minutes</option>
             <option value="*/30 * * * *">Every 30 minutes</option>
@@ -606,7 +619,7 @@
           </select>
         </div>
         <div class="form-group" id="cfg-schedule-daily-group" style="display:none;">
-          <label>Daily Time</label>
+          <label for="cfg-schedule-daily-time">Daily Time</label>
           <input type="time" id="cfg-schedule-daily-time" value="08:00" onchange="onSchedulePresetChange()">
         </div>
         <div class="form-group">
@@ -616,8 +629,8 @@
           <div class="form-help" id="cfg-schedule-limit-help">Choose 1–500 articles. Additional articles wait for a later import.</div>
         </div>
         <div class="form-group full">
-          <label>Cron Expression (Advanced)</label>
-          <input type="text" id="cfg-schedule-cron" placeholder="*/30 * * * *" oninput="onScheduleCronInput()">
+          <label for="cfg-schedule-cron">Cron Expression (Advanced)</label>
+          <input type="text" id="cfg-schedule-cron" aria-describedby="cfg-schedule-help" placeholder="*/30 * * * *" oninput="onScheduleCronInput()">
           <div class="form-help" id="cfg-schedule-help">Choose a frequency above, or use custom cron.</div>
         </div>
       </div>
@@ -625,34 +638,34 @@
 
     <!-- Server & Feed -->
     <div class="card">
-      <h2>Server &amp; Feed</h2>
+      <h2 tabindex="-1" id="feedHeading">Server &amp; Feed</h2>
       <div class="form-grid">
         <div class="form-group">
-          <label>Port</label>
+          <label for="cfg-server-port">Port</label>
           <input type="number" id="cfg-server-port">
         </div>
         <div class="form-group">
-          <label>Base URL</label>
+          <label for="cfg-server-base_url">Base URL</label>
           <input type="url" id="cfg-server-base_url" oninput="updateFeedAccessPreview()">
         </div>
         <div class="form-group">
-          <label>Feed Title</label>
+          <label for="cfg-feed-title">Feed Title</label>
           <input type="text" id="cfg-feed-title">
         </div>
         <div class="form-group">
-          <label>Feed Author</label>
+          <label for="cfg-feed-author">Feed Author</label>
           <input type="text" id="cfg-feed-author">
         </div>
         <div class="form-group full">
-          <label>Feed Description</label>
+          <label for="cfg-feed-description">Feed Description</label>
           <input type="text" id="cfg-feed-description">
         </div>
         <div class="form-group">
-          <label>Language</label>
+          <label for="cfg-feed-language">Language</label>
           <input type="text" id="cfg-feed-language" placeholder="sv">
         </div>
         <div class="form-group">
-          <label>Image URL</label>
+          <label for="cfg-feed-image">Image URL</label>
           <input type="url" id="cfg-feed-image" placeholder="https://...">
         </div>
       </div>
@@ -660,30 +673,30 @@
 
     <!-- Admin / Access Control -->
     <div class="card">
-      <h2>Access Control &amp; Security</h2>
+      <h2 tabindex="-1" id="accessHeading">Access Control &amp; Security</h2>
       <div class="form-grid">
         <div class="form-group">
-          <label>Admin Interface Password</label>
-          <input type="password" id="cfg-admin-password" autocomplete="new-password">
-          <div class="form-help">Keep the masked value to leave the password unchanged, or replace it to change admin access.</div>
+          <label for="cfg-admin-password">Admin Interface Password</label>
+          <input type="password" id="cfg-admin-password" aria-describedby="adminPasswordHelp" autocomplete="new-password">
+          <div class="form-help" id="adminPasswordHelp">Keep the masked value to leave the password unchanged, or replace it to change admin access.</div>
         </div>
         <div class="form-group full" style="align-items:flex-start;">
           <label class="checkbox-row">
-            <input type="checkbox" id="cfg-feed-access-enabled" onchange="updateFeedAccessPreview()">
+            <input type="checkbox" id="cfg-feed-access-enabled" aria-describedby="feedAccessHelp" onchange="updateFeedAccessPreview()">
             Require token for feed and audio URLs
           </label>
-          <div class="form-help">When enabled, feed and audio are served from /&lt;token&gt;/feed and /&lt;token&gt;/audio/...</div>
+          <div class="form-help" id="feedAccessHelp">When enabled, feed and audio are served from /&lt;token&gt;/feed and /&lt;token&gt;/audio/...</div>
         </div>
         <div class="form-group full">
-          <label>Feed Token</label>
+          <label for="cfg-feed-access-token">Feed Token</label>
           <div class="field-with-action">
-            <input type="text" id="cfg-feed-access-token" oninput="updateFeedAccessPreview()" autocomplete="off" spellcheck="false">
+            <input type="text" id="cfg-feed-access-token" aria-describedby="feedTokenHelp" oninput="updateFeedAccessPreview()" autocomplete="off" spellcheck="false">
             <button type="button" class="btn btn-ghost btn-sm" onclick="generateFeedAccessToken()">Generate new token</button>
           </div>
-          <div class="form-help">Use 16-128 URL-safe characters: letters, numbers, hyphen, or underscore.</div>
+          <div class="form-help" id="feedTokenHelp">Use 16-128 URL-safe characters: letters, numbers, hyphen, or underscore.</div>
         </div>
         <div class="form-group full">
-          <label>Feed URL Preview</label>
+          <label for="cfg-feed-access-preview">Feed URL Preview</label>
           <div class="field-with-action">
             <input type="text" id="cfg-feed-access-preview" readonly>
             <button type="button" class="btn btn-ghost btn-sm" id="copyPreviewFeed" onclick="copyFeedUrl()" disabled>Copy feed URL</button>
@@ -691,15 +704,16 @@
           <div class="form-help" id="feedPreviewHint"></div>
         </div>
         <div class="form-group full">
-          <label>Allowed CIDRs (one per line)</label>
+          <label for="cfg-admin-cidrs">Allowed CIDRs (one per line)</label>
           <textarea id="cfg-admin-cidrs" rows="4" style="resize:vertical;width:100%;" placeholder="10.0.0.0/8&#10;172.16.0.0/12&#10;192.168.0.0/16&#10;127.0.0.0/8"></textarea>
         </div>
       </div>
     </div>
 
-    <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:8px; margin-bottom:20px;">
-      <button class="btn btn-ghost" onclick="loadConfig()">Discard</button>
-      <button class="btn btn-primary" onclick="saveConfigForm()" id="saveBtn">Save Configuration</button>
+    <div class="config-actions">
+      <div id="configFeedback" role="status" aria-atomic="true"></div>
+      <button type="button" class="btn btn-ghost" onclick="discardConfig()" id="discardConfigBtn">Discard</button>
+      <button type="button" class="btn btn-primary" onclick="saveConfigForm()" id="saveBtn" disabled>Save changes</button>
     </div>
   </div>
 </div>

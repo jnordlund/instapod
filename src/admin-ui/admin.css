@@ -401,6 +401,98 @@ header h1 {
   font-weight: 500;
 }
 .checkbox-row input { width: 16px; height: 16px; accent-color: var(--accent); }
+/* Keep section jumps and the shared save action reachable on long forms. */
+.config-nav, .config-actions {
+  position: sticky;
+  z-index: 3;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.config-nav { top: 8px; margin-bottom: 14px; padding: 5px; }
+.config-nav button {
+  border: 0;
+  border-radius: 6px;
+  min-height: 36px;
+  padding: 6px 10px;
+  color: var(--accent-text);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  font: 500 0.84rem/1.35 var(--font);
+}
+.config-nav button:hover, .config-nav button:focus-visible { background: var(--accent-soft); }
+#configMenu { display: none; }
+#configSections { display: flex; justify-content: space-between; }
+.config-actions {
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  box-shadow: var(--shadow-pop);
+}
+.config-actions:has(#configFeedback[data-state="clean"]) { position: static; box-shadow: none; }
+#configFeedback {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.84rem;
+  color: var(--text2);
+  overflow-wrap: anywhere;
+  max-height: 5rem;
+  overflow: auto;
+}
+#configFeedback[data-state="error"] { color: var(--danger-text); }
+#configFeedback[data-state="saved"] { color: var(--success); }
+#tab-config .card :is(h2, input, select, textarea, summary, button, a) { scroll-margin-block: 90px 120px; }
+#tab-config :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#tab-config .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#tab-config .form-group, #tab-config .form-group > * { min-width: 0; overflow-wrap: anywhere; }
+#tab-config .form-group :is(input:not([type="checkbox"]):not([aria-invalid]), select:not([aria-invalid]), textarea:not([aria-invalid])) {
+  border-color: color-mix(in srgb, var(--text2) 76%, var(--surface));
+}
+#tab-config .form-group [aria-invalid="true"] { border-color: var(--danger); }
+#tab-config .form-group label[for] { cursor: pointer; }
+#tts-settings > .form-grid + .form-grid { margin-top: 14px; }
+@media (max-width: 54rem) {
+  #configMenu { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+  #configMenu::after { content: '▾'; }
+  #configMenu[aria-expanded="true"]::after { transform: rotate(180deg); }
+  #configMenu[aria-expanded="false"] + #configSections { display: none; }
+  #configSections {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    position: absolute;
+    top: calc(100% + 4px);
+    inset-inline: -1px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-pop);
+    padding: 5px;
+    max-height: 55vh;
+    overflow: auto;
+  }
+}
+@media (max-width: 600px), (pointer: coarse) {
+  #tab-config :is(button, summary), #tab-config .form-group :is(input:not([type="checkbox"]), select, textarea) { min-height: 44px; }
+  #tab-config .form-group :is(input, select, textarea) { font-size: 1rem; }
+}
+@media (max-width: 600px) {
+  #tab-config .form-grid { grid-template-columns: minmax(0, 1fr); }
+  #tab-config .card { padding: 18px; }
+  #tab-config .tts-model-picker { flex-direction: column; }
+  #tab-config .tts-model-picker input { width: 100%; }
+  .config-actions { padding: 7px; gap: 6px; flex-wrap: wrap; }
+  .config-actions .btn { padding-inline: 10px; }
+  #configFeedback { padding-left: 4px; font-size: 0.8rem; }
+  #configFeedback[data-state="error"] { flex-basis: 100%; }
+  .config-actions .btn-ghost { margin-left: auto; }
+}
+@media (max-height: 400px) {
+  .config-nav, .config-actions { position: relative; inset: auto; }
+}
+
 /* Spotify settings */
 .spotify-card { --muted: var(--text2); --target: 36px; overflow-wrap: anywhere; }
 .spotify-card [hidden] { display: none; }
