@@ -45,6 +45,7 @@ function switchTab(name, focus = true) {
   const tabs = [...document.querySelectorAll('.tab')];
   const selected = tabs.find(tab => !tab.hidden && tab.getAttribute('aria-controls') === 'tab-' + name);
   if (!selected) return;
+  if (name !== 'episodes' && typeof cancelEpisodeDeletes === 'function') cancelEpisodeDeletes();
   for (const tab of tabs) {
     const active = tab === selected;
     tab.classList.toggle('active', active);
@@ -502,7 +503,7 @@ function setEpisodePending(id, pending) {
     const spotify = document.activeElement.matches('.episode-retry, .episode-handle');
     row.querySelector(spotify ? '.episode-review' : '.episode-more').focus();
   }
-  for (const button of row.querySelectorAll('.episode-voice, .episode-edit-btn, .episode-delete, .episode-save, .episode-confirm, .episode-handle')) {
+  for (const button of row.querySelectorAll('.episode-voice, .episode-edit-btn, .episode-delete, .episode-save, .episode-handle')) {
     button.disabled = busy;
   }
   const retry = row.querySelector('.episode-retry');
@@ -534,10 +535,13 @@ function renderSpotifyStatus(ep, id, status) {
 function renderEpisode(ep) {
   const id = encodeURIComponent(ep.bookmarkId);
   if (pendingDeletes.has(id)) {
+    const pending = pendingDeletes.get(id);
     return `<li class="episode-item episode-panel episode-undo" id="pending-${id}">
-      <div role="status">Deleting “${escapeHtml(ep.title)}” from Instapod…</div>
+      <div><strong id="pending-title-${id}">${escapeHtml(ep.title)}</strong>
+        <span role="timer" id="pending-time-${id}">${pending ? deleteCountdownText(pending.seconds) : 'Deleting…'}</span>
+      </div>
       <button onclick="undoEpisodeDelete(this.dataset.episodeId)" data-episode-id="${id}"
-        ${pendingDeletes.get(id) === null ? 'disabled' : ''}>Undo</button>
+        aria-describedby="pending-title-${id} pending-time-${id}" ${pending ? '' : 'disabled'}>Undo</button>
     </li>`;
   }
   const status = spotifyEpisodeStatus(ep.spotify, ep.spotifyRetry);
@@ -566,8 +570,8 @@ function renderEpisode(ep) {
         onclick="toggleEpisodePanel(this)" ${disabled}>${episodeIcon('edit')}Edit title</button>
       <button class="episode-voice" aria-haspopup="dialog" data-episode-id="${id}"
         onclick="openRegeneration(this)" ${disabled}>${episodeIcon('voice')}Change narration voice</button>
-      <button class="episode-delete" aria-expanded="false" aria-controls="delete-${id}"
-        onclick="toggleEpisodePanel(this)" ${disabled}>${episodeIcon('trash')}Delete episode</button>
+      <button class="episode-delete" aria-haspopup="dialog" data-episode-id="${id}"
+        onclick="confirmEpisodeDelete(this.dataset.episodeId)" ${disabled}>${episodeIcon('trash')}Delete episode</button>
     </div>
     ${status?.action ? `<div class="episode-panel" id="spotify-${id}" hidden>
       <div>
@@ -587,11 +591,6 @@ function renderEpisode(ep) {
       <button type="button" onclick="closeEpisodePanel()">Cancel</button>
       <button type="submit" class="episode-save" ${disabled}>Save</button>
     </form>
-    <div class="episode-panel" id="delete-${id}" hidden>
-      <div><strong>Delete from Instapod?</strong>This removes the audio file and RSS entry and prevents automatic reimport. Any copy on Spotify stays unchanged.</div>
-      <button onclick="closeEpisodePanel()">Cancel</button>
-      <button class="episode-confirm" data-episode-id="${id}" onclick="scheduleEpisodeDelete(this.dataset.episodeId)" ${disabled}>Delete episode</button>
-    </div>
   </li>`;
 }
 
@@ -775,6 +774,17 @@ async function loadEpisodes() {
     }
     lastEpisodePayload = payload;
     const updated = new Map(episodes.map(ep => [ep.bookmarkId, ep]));
+    // A replacement recording requires a new confirmation. Keep unrelated polls
+    // and changes to the sort order from resetting the countdown.
+    for (const [id, countdown] of pendingDeletes) {
+      const key = decodeURIComponent(id);
+      const current = updated.get(key);
+      if (countdown && (!current || current.filename !== episodesById.get(key)?.filename || episodeJobActive(current))) {
+        countdown.cancel();
+        pendingDeletes.delete(id);
+        showToast('Deletion canceled. Review the episode again.', 'warning');
+      }
+    }
     if (playingEpisodeId !== null) {
       const current = decodeURIComponent(playingEpisodeId);
       if (episodesById.get(current)?.filename !== updated.get(current)?.filename) stopEpisodePlayback();
@@ -1153,20 +1163,76 @@ async function retrySpotifyEpisode(btn) {
   }
 }
 
-// The API permanently removes the MP3. Allow Undo before sending the request.
-function scheduleEpisodeDelete(id) {
-  const episode = episodesById.get(decodeURIComponent(id));
+// Local deletions share the same confirmation and grace period. Spotify replacement
+// is a separate action that takes effect immediately on approval.
+const audioDeleteDialog = document.getElementById('audioDeleteDialog');
+const deleteDelaySeconds = 10;
+
+async function confirmLocalDelete(name, type) {
+  const episode = type === 'episode';
+  document.getElementById('audioDeleteHeading').textContent = episode ? 'Delete from Instapod?' : 'Delete this MP3?';
+  document.getElementById('audioDeleteName').textContent = name;
+  document.getElementById('audioDeleteWarning').textContent = episode
+    ? 'This removes the MP3 and RSS entry and prevents automatic reimport. Any copy on Spotify stays unchanged.'
+    : 'This permanently removes the file. Library backups skip unreferenced MP3s.';
+  document.getElementById('audioDeleteHint').textContent =
+    'You have ' + deleteDelaySeconds + ' seconds to undo. Switching admin tabs cancels deletion.';
+  document.getElementById('audioDeleteConfirm').textContent = episode ? 'Delete episode' : 'Delete MP3';
+  audioDeleteDialog.returnValue = '';
+  audioDeleteDialog.showModal();
+  await new Promise(resolve => audioDeleteDialog.addEventListener('close', resolve, { once: true }));
+  return audioDeleteDialog.returnValue === 'delete';
+}
+
+function deleteCountdownText(seconds) {
+  return 'Deleting in ' + seconds + ' s';
+}
+
+function startDeleteCountdown(update, commit) {
+  const countdown = { seconds: deleteDelaySeconds, cancel: () => clearInterval(timer) };
+  const timer = setInterval(() => {
+    if (--countdown.seconds > 0) return update(deleteCountdownText(countdown.seconds));
+    countdown.cancel();
+    commit();
+  }, 1000);
+  return countdown;
+}
+
+async function confirmEpisodeDelete(id) {
+  const key = decodeURIComponent(id);
+  const episode = episodesById.get(key);
   if (!episode || episodeBusy(episode)) return;
-  pendingDeletes.set(id, setTimeout(() => deleteEpisode(id), 5000));
-  document.getElementById('episode-' + id).outerHTML = renderEpisode(episode);
+  closeEpisodePanel();
+  if (!await confirmLocalDelete(episode.title, 'episode')) return;
+  const current = episodesById.get(key);
+  if (!current || current.filename !== episode.filename || current.title !== episode.title || episodeBusy(current) ||
+      !document.getElementById('tab-episodes').classList.contains('active')) {
+    showToast('Deletion canceled. Review the episode again.', 'warning');
+    return;
+  }
+  pendingDeletes.set(id, startDeleteCountdown(text => {
+    const timer = document.getElementById('pending-time-' + id);
+    if (timer) timer.textContent = text;
+  }, () => deleteEpisode(id)));
+  document.getElementById('episode-' + id).outerHTML = renderEpisode(current);
   applyEpisodeFilters();
-  document.getElementById('pending-' + id).querySelector('button').focus({ preventScroll: true });
+  document.getElementById('pending-' + id).querySelector('button').focus();
+}
+
+function cancelEpisodeDeletes() {
+  let canceled = false;
+  for (const [id, countdown] of pendingDeletes) {
+    if (!countdown) continue; // Request already sent.
+    undoEpisodeDelete(id);
+    canceled = true;
+  }
+  if (canceled) showToast('Episode deletion canceled.', 'warning');
 }
 
 function undoEpisodeDelete(id) {
-  const timer = pendingDeletes.get(id);
-  if (timer == null) return;
-  clearTimeout(timer);
+  const countdown = pendingDeletes.get(id);
+  if (!countdown) return;
+  countdown.cancel();
   restoreEpisode(id);
 }
 
@@ -1199,6 +1265,7 @@ async function deleteEpisode(id) {
     focusNearbyEpisode(rows[focus.index + 1] ? focus.index + 1 : focus.index - 1);
   }
   pendingDeletes.set(id, null);
+  document.getElementById('pending-time-' + id).textContent = 'Deleting…';
   row.querySelector('button').disabled = true;
   try {
     const r = await apiFetch('/api/episodes/' + id, { method: 'DELETE' });
@@ -2433,6 +2500,7 @@ loadStatus();
 loadEpisodes();
 loadConfig().then(() => loadOnboardingStatus());
 loadSpotifyStatus();
+window.addEventListener('pagehide', cancelEpisodeDeletes);
 window.addEventListener('beforeunload', event => {
   if (configHasChanges('')) event.preventDefault();
 });

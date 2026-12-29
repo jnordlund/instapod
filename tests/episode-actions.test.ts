@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { Script } from "node:vm";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const js = readFileSync(new URL("../src/admin-ui/admin.js", import.meta.url), "utf8");
 
@@ -38,7 +38,7 @@ describe("episode actions", () => {
         expect(template).toMatch(/episode-play[\s\S]+renderSpotifyStatus[\s\S]+episode-more/);
         expect(template).toContain('aria-controls="actions-${id}"');
         expect(template).toMatch(/id="actions-\$\{id\}"[^>]+hidden>[\s\S]+Edit title[\s\S]+Change narration voice[\s\S]+Delete episode/);
-        expect(template).toMatch(/id="delete-\$\{id\}" hidden>[\s\S]+scheduleEpisodeDelete/);
+        expect(template).toMatch(/class="episode-delete" aria-haspopup="dialog"[\s\S]+confirmEpisodeDelete/);
     });
 
     it("restores the same Spotify action after a reordered refresh, with a fallback if it is unavailable", () => {
@@ -61,5 +61,70 @@ describe("episode actions", () => {
         visible.pop();
         ui.restoreEpisodeFocus(focus);
         expect(episodeSearch.focus).toHaveBeenCalledOnce();
+    });
+});
+
+describe("local episode deletion", () => {
+    afterEach(() => vi.useRealTimers());
+
+    function deletion() {
+        vi.useFakeTimers();
+        const episode = { title: "Rain over Åland", bookmarkId: "a/b", filename: "old.mp3" };
+        const episodesById = new Map([[episode.bookmarkId, episode]]);
+        const pendingDeletes = new Map();
+        const undo = { focus: vi.fn() };
+        const fields = new Map<string, { textContent: string }>();
+        const get = (id: string) => {
+            if (!fields.has(id)) fields.set(id, { textContent: "" });
+            return fields.get(id)!;
+        };
+        let close: () => void;
+        const dialog = Object.assign(get("audioDeleteDialog"), {
+            returnValue: "", showModal: vi.fn(), addEventListener: (_: string, handler: () => void) => { close = handler; },
+        });
+        Object.assign(get("tab-episodes"), { classList: { contains: () => true } });
+        Object.assign(get("pending-a%2Fb"), { id: "pending-a%2Fb", querySelector: () => undo });
+        const deleteEpisode = vi.fn();
+        const showToast = vi.fn();
+        const script = js.slice(js.indexOf("const audioDeleteDialog"), js.indexOf("async function deleteEpisode"));
+        const ui = new Script(script + "({ confirmEpisodeDelete, undoEpisodeDelete, cancelEpisodeDeletes })")
+            .runInNewContext({
+                document: { getElementById: get }, episodesById, pendingDeletes, setInterval, clearInterval,
+                closeEpisodePanel: vi.fn(), episodeBusy: () => false, renderEpisode: () => "",
+                applyEpisodeFilters: vi.fn(), captureEpisodeFocus: () => null, showToast, deleteEpisode,
+            });
+        async function confirm(value = "delete", replace = false) {
+            const waiting = ui.confirmEpisodeDelete("a%2Fb");
+            expect(get("audioDeleteName").textContent).toBe(episode.title);
+            expect(get("audioDeleteWarning").textContent).toContain("Spotify stays unchanged");
+            expect(get("audioDeleteConfirm").textContent).toBe("Delete episode");
+            if (replace) episodesById.set(episode.bookmarkId, { ...episode, filename: "new.mp3" });
+            dialog.returnValue = value;
+            close();
+            await waiting;
+        }
+        return { ui, confirm, undo, get, pendingDeletes, deleteEpisode, showToast };
+    }
+
+    it("focuses Undo and delays the request for the entire ten-second countdown", async () => {
+        const { confirm, undo, get, deleteEpisode } = deletion();
+        await confirm();
+        expect(undo.focus).toHaveBeenCalledOnce();
+        vi.advanceTimersByTime(9999);
+        expect(get("pending-time-a%2Fb").textContent).toBe("Deleting in 1 s");
+        expect(deleteEpisode).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(11000);
+        expect(deleteEpisode).toHaveBeenCalledExactlyOnceWith("a%2Fb");
+    });
+
+    it.each(["cancel", "undo", "leave", "replace"])("keeps the original audio on %s", async change => {
+        const { ui, confirm, pendingDeletes, deleteEpisode } = deletion();
+        await confirm(change === "cancel" ? "cancel" : "delete", change === "replace");
+        vi.advanceTimersByTime(9000);
+        if (change === "undo") ui.undoEpisodeDelete("a%2Fb");
+        if (change === "leave") ui.cancelEpisodeDeletes();
+        vi.advanceTimersByTime(11000);
+        expect(pendingDeletes.size).toBe(0);
+        expect(deleteEpisode).not.toHaveBeenCalled();
     });
 });

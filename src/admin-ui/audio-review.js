@@ -2,7 +2,6 @@
 // file gets a new review ID, even when its name and size stay the same.
 const audioReview = document.getElementById('unreferencedAudio');
 const audioFiles = document.getElementById('audioFiles');
-const audioDeleteDialog = document.getElementById('audioDeleteDialog');
 const audioRows = new Map();
 let activePreview;
 
@@ -43,7 +42,7 @@ function audioReviewRow(file) {
   row.append(info, actions);
 
   let player;
-  let timer;
+  let countdown;
   let deleting = false;
   let confirming = false;
 
@@ -84,17 +83,19 @@ function audioReviewRow(file) {
   });
 
   function cancel() {
-    clearInterval(timer);
-    timer = undefined;
+    countdown?.cancel();
+    countdown = undefined;
+    message.setAttribute('role', 'status');
     preview.hidden = false;
     remove.textContent = 'Delete';
+    remove.classList.remove('audio-undo');
     remove.classList.add('audio-delete');
     message.textContent = '';
   }
 
   async function commit() {
-    clearInterval(timer);
-    timer = undefined;
+    countdown = undefined;
+    message.setAttribute('role', 'status');
     if (!row.isConnected || !audioReview.open) return cancel();
     deleting = true;
     remove.disabled = true;
@@ -115,33 +116,28 @@ function audioReviewRow(file) {
   }
 
   remove.addEventListener('click', async () => {
-    if (timer !== undefined) return cancel();
+    if (countdown) return cancel();
     if (confirming || deleting) return;
     stop();
     confirming = true;
-    document.getElementById('audioDeleteName').textContent = file.filename;
-    audioDeleteDialog.returnValue = '';
-    audioDeleteDialog.showModal();
-    await new Promise(resolve => audioDeleteDialog.addEventListener('close', resolve, { once: true }));
+    const confirmed = await confirmLocalDelete(file.filename, 'mp3');
     confirming = false;
-    if (audioDeleteDialog.returnValue !== 'delete' || !row.isConnected || remove.disabled) return;
+    if (!confirmed || !row.isConnected || remove.disabled || !audioReview.open) return;
     preview.hidden = true;
     remove.textContent = 'Undo';
     remove.classList.remove('audio-delete');
-    remove.focus({ preventScroll: true });
-    let seconds = 10;
-    message.textContent = 'Deleting in 10 s';
-    timer = setInterval(() => {
-      if (--seconds === 0) return commit();
-      message.textContent = 'Deleting in ' + seconds + ' s';
-    }, 1000);
+    remove.classList.add('audio-undo');
+    message.setAttribute('role', 'timer');
+    countdown = startDeleteCountdown(text => { message.textContent = text; }, commit);
+    message.textContent = deleteCountdownText(countdown.seconds);
+    remove.focus();
   });
 
   return {
     row,
     update(canPreview, canDelete) {
       if (!canPreview) stop();
-      if (!canDelete && timer !== undefined) {
+      if (!canDelete && countdown) {
         cancel();
         message.textContent = 'Deletion canceled. Review the file again.';
       }
@@ -150,8 +146,8 @@ function audioReviewRow(file) {
     },
     dispose() {
       if (confirming) audioDeleteDialog.close('cancel');
-      if (timer !== undefined) showToast('MP3 deletion canceled. Check the latest file list.', 'warning');
-      clearInterval(timer);
+      if (countdown) showToast('MP3 deletion canceled. Check the latest file list.', 'warning');
+      countdown?.cancel();
       stop();
       row.remove();
     },
