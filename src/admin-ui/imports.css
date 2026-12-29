@@ -25,15 +25,6 @@
   #tab-imports .card { padding: 14px; }
   #tab-imports .btn { min-height: 40px; }
   .tabs { gap: 12px; justify-content: space-between; }
-  .status-bar:has(#spotifyCapacity[hidden]) .stat:last-child {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px 12px;
-  }
-  .status-bar:has(#spotifyCapacity[hidden]) .stat:last-child .label { display: none; }
-  .status-bar:has(#spotifyCapacity[hidden]) .import-status { margin-top: 0; }
 }
 @media (max-width: 374px) {
   .tabs { gap: 5px; }
