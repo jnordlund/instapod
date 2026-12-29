@@ -755,10 +755,10 @@ header h1 {
 }
 :is(.episode-play, #filteredPlayback) svg { width: 13px; height: 13px; fill: currentColor; }
 :is(.episode-play, #filteredPlayback)[data-playing="true"] span { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-.episode-voice { grid-column: -4; }
-.episode-edit-btn { grid-column: -3; }
-.episode-delete { grid-column: -2; }
-.episode-delete svg { width: 17px; height: 17px; }
+.episode-more { grid-column: -4 / -1; justify-self: end; padding-inline: 10px; }
+.episode-more[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-text); }
+.episode-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.episode-actions .episode-delete { margin-left: auto; color: var(--danger-text); }
 .episode-grid .episode-status { justify-content: flex-start; padding: 0 6px; }
 .episode-uploaded svg { color: var(--success); stroke-width: 2.4; }
 .episode-grid .episode-progress { color: var(--accent-text); }
@@ -779,8 +779,8 @@ header h1 {
 .episode-panel strong { display: block; color: var(--text); font-weight: 600; }
 .episode-panel pre { white-space: pre-wrap; font: inherit; }
 .episode-panel button { border: 1px solid var(--border); padding: 0 12px; color: var(--text); }
-.episode-panel .episode-confirm, .episode-delete[aria-expanded="true"] { color: var(--danger-text); }
-.episode-edit-btn[aria-expanded="true"], .episode-panel .episode-save { color: var(--accent-text); }
+.episode-panel .episode-confirm { color: var(--danger-text); }
+.episode-panel .episode-save { color: var(--accent-text); }
 .episode-title-input {
   flex: 1 1 220px;
   min-width: 0;
@@ -863,10 +863,10 @@ body { padding-bottom: var(--player-space, 0px); }
 .form-group [aria-invalid="true"] { border-color: var(--danger); }
 @media (hover: hover) and (pointer: fine) {
   :is(.episode-play, #filteredPlayback):hover span { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-  :is(.episode-edit-btn, .episode-voice):enabled:hover { background: var(--accent-soft); color: var(--accent-text); }
+  .episode-more:hover { background: var(--accent-soft); color: var(--accent-text); }
   .episode-delete:enabled:hover, .episode-confirm:enabled:hover { background: var(--danger-soft); color: var(--danger-text); }
   .episode-review:hover { background: var(--warning-soft); }
-  .episode-panel button:enabled:not(.episode-confirm):hover { background: var(--surface2); }
+  .episode-panel button:enabled:not(.episode-confirm, .episode-delete):hover { background: var(--surface2); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .episode-list button:not(:focus-visible) { transition: transform 125ms cubic-bezier(.23, 1, .32, 1); }
@@ -885,9 +885,12 @@ body { padding-bottom: var(--player-space, 0px); }
   .episode-grid { grid-template-columns: var(--target) minmax(0, 1fr) repeat(3, var(--target)); }
   #spotifyColumn { display: none; }
   .playlist-heading:has(#subscribeFeed[hidden]) h2 { grid-column: 1 / -1; }
-  .episode-info { grid-column: 2 / -1; padding-bottom: 0; }
-  .episode-grid .episode-status { grid-column: 1 / 3; padding-left: 10px; }
-  .episode-item .episode-grid { padding-bottom: 4px; }
+  .episode-item .episode-grid { grid-template-columns: var(--target) minmax(0, 1fr) auto; padding-bottom: 4px; }
+  .episode-more { grid-column: 3; grid-row: 1; padding-inline: 6px; }
+  .episode-info:has(+ .episode-status) { padding-bottom: 0; }
+  .episode-grid .episode-status { grid-column: 2 / -1; padding-inline: 0; justify-self: start; }
+  .episode-actions button { flex-grow: 1; }
+  .episode-actions .episode-delete { flex: 0 0 auto; }
   .episode-title { font-size: 0.88rem; }
   .episode-meta { font-size: 0.76rem; }
   .episode-panel:not([hidden]) { padding-inline: 8px; }
@@ -897,6 +900,8 @@ body { padding-bottom: var(--player-space, 0px); }
   .library-tools:has(#episodeSpotifyControl[hidden]) .form-group:first-child { grid-column: auto; }
 }
 @media (max-width: 465px) {
+  .episode-actions button { flex-basis: 100%; justify-content: flex-start; }
+  .episode-actions .episode-delete { margin-top: 6px; }
   .playlist { --column-gap: 3px; padding-inline: 8px; }
   .playlist-heading h2 { padding-left: 4px; }
   .episode-source { order: -1; flex-basis: 100%; }

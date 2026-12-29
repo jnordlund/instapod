@@ -458,6 +458,36 @@ function episodeBusy(ep) {
   return pendingDeletes.has(id) || pendingEpisodeActions.has(id) || episodeJobActive(ep);
 }
 
+// Polls replace entire rows. Remember a control by episode and action, never by
+// its position among the buttons (Spotify actions can appear or disappear).
+function captureEpisodeFocus() {
+  const active = document.activeElement;
+  const row = active?.closest('#episodeList .episode-item');
+  if (!row) return null;
+  const index = [...episodeList.querySelectorAll('.episode-item:not([hidden])')].indexOf(row);
+  const panelId = active.closest('.episode-panel')?.id;
+  const selector = active.tagName + (active.classList.length ? '.' + active.classList[0] : '');
+  return { rowId: row.id, panelId, selector, index };
+}
+
+function focusNearbyEpisode(index) {
+  const rows = episodeList.querySelectorAll('.episode-item:not([hidden])');
+  const row = rows[Math.min(index, rows.length - 1)];
+  (row?.querySelector('.episode-play, button:enabled') || episodeSearch).focus();
+}
+
+function restoreEpisodeFocus(focus) {
+  const row = document.getElementById(focus.rowId);
+  if (!row || row.hidden) return focusNearbyEpisode(focus.index);
+  const scope = focus.panelId ? document.getElementById(focus.panelId) : row;
+  const target = scope?.querySelector(focus.selector);
+  if (target && !target.disabled && !target.closest('[hidden]')) {
+    target.focus({ preventScroll: true });
+  } else {
+    (row.querySelector('.episode-more') || episodeSearch).focus();
+  }
+}
+
 // Keep actions locked between submission and the next server snapshot, including during a poll.
 function setEpisodePending(id, pending) {
   if (pending) pendingEpisodeActions.add(id);
@@ -466,6 +496,11 @@ function setEpisodePending(id, pending) {
   const row = document.getElementById('episode-' + id);
   if (!row || !ep) return;
   const busy = episodeBusy(ep);
+  // Return focus to the visible trigger before disabling the submitting control.
+  if (pending && document.activeElement?.closest('.episode-item') === row) {
+    const spotify = document.activeElement.matches('.episode-retry, .episode-handle');
+    row.querySelector(spotify ? '.episode-review' : '.episode-more').focus();
+  }
   for (const button of row.querySelectorAll('.episode-voice, .episode-edit-btn, .episode-delete, .episode-save, .episode-confirm, .episode-handle')) {
     button.disabled = busy;
   }
@@ -520,13 +555,18 @@ function renderEpisode(ep) {
         ${regenerationStatus(ep.regeneration)}
       </div>
       ${renderSpotifyStatus(ep, id, status)}
-      <button class="episode-voice" aria-label="Change narration voice" title="Change narration voice" aria-describedby="title-${id}"
-        aria-haspopup="dialog" data-episode-id="${id}" onclick="openRegeneration(this)" ${disabled}>${episodeIcon('voice')}</button>
-      <button class="episode-edit-btn" aria-label="Edit episode title" title="Edit title" aria-describedby="title-${id}"
-        aria-expanded="false" aria-controls="edit-${id}" onclick="toggleEpisodePanel(this)" ${disabled}>${episodeIcon('edit')}</button>
-      <button class="episode-delete" aria-label="Delete episode" title="Delete episode" aria-describedby="title-${id}"
-        aria-expanded="false" aria-controls="delete-${id}" onclick="toggleEpisodePanel(this)"
-        ${disabled}>${episodeIcon('trash')}</button>
+      <button class="episode-more" aria-label="More episode actions" aria-describedby="title-${id}"
+        aria-expanded="false" aria-controls="actions-${id}" onclick="toggleEpisodePanel(this)">
+        More${episodeIcon('chevron')}
+      </button>
+    </div>
+    <div class="episode-panel episode-actions" id="actions-${id}" role="group" aria-label="Episode actions" aria-describedby="title-${id}" hidden>
+      <button class="episode-edit-btn" aria-expanded="false" aria-controls="edit-${id}"
+        onclick="toggleEpisodePanel(this)" ${disabled}>${episodeIcon('edit')}Edit title</button>
+      <button class="episode-voice" aria-haspopup="dialog" data-episode-id="${id}"
+        onclick="openRegeneration(this)" ${disabled}>${episodeIcon('voice')}Change narration voice</button>
+      <button class="episode-delete" aria-expanded="false" aria-controls="delete-${id}"
+        onclick="toggleEpisodePanel(this)" ${disabled}>${episodeIcon('trash')}Delete episode</button>
     </div>
     ${status?.action ? `<div class="episode-panel" id="spotify-${id}" hidden>
       <div>
@@ -559,7 +599,10 @@ function closeEpisodePanel(restoreFocus = true) {
   if (!current) return;
   document.getElementById(current.getAttribute('aria-controls')).hidden = true;
   current.setAttribute('aria-expanded', 'false');
-  if (restoreFocus) current.focus({ preventScroll: true });
+  if (restoreFocus) {
+    const trigger = current.closest('.episode-actions') ? current.closest('li').querySelector('.episode-more') : current;
+    trigger.focus();
+  }
 }
 
 function toggleEpisodePanel(button) {
@@ -574,11 +617,11 @@ function toggleEpisodePanel(button) {
     const ep = episodesById.get(decodeURIComponent(panel.dataset.episodeId || ''));
     if (ep) titleInput.value = ep.title;
     titleInput.removeAttribute('aria-invalid');
-    titleInput.focus({ preventScroll: true });
+    titleInput.focus();
     titleInput.select();
     return;
   }
-  panel.querySelector('button:enabled')?.focus({ preventScroll: true });
+  panel.querySelector('button:enabled')?.focus();
 }
 
 async function saveEpisodeTitle(event, form) {
@@ -642,7 +685,7 @@ function openRegeneration(button) {
   const id = button.dataset.episodeId;
   const ep = episodesById.get(decodeURIComponent(id));
   if (!ep || episodeBusy(ep)) return;
-  closeEpisodePanel(false);
+  closeEpisodePanel();
   const tts = currentConfig?.tts;
   const openai = tts?.provider === 'openai';
   const settings = { ...DEFAULT_OPENAI_TTS, ...tts?.openai };
@@ -659,6 +702,12 @@ function openRegeneration(button) {
   regenerateDialog.showModal();
 }
 
+// Native dialog focus restoration loses its opener when polling replaces the row.
+regenerateDialog.addEventListener('close', () => {
+  if (document.activeElement !== document.body && !regenerateDialog.contains(document.activeElement)) return;
+  const row = document.getElementById('episode-' + regenerateDialog.dataset.episodeId);
+  (row && !row.hidden ? row.querySelector('.episode-more') : episodeSearch).focus();
+});
 regenerateDialog.addEventListener('cancel', event => {
   if (regenerateSubmit.disabled) event.preventDefault();
 });
@@ -758,6 +807,7 @@ function emptyLibraryMessage() {
 function renderEpisodeList() {
   if (!libraryRefresh.updated && !episodesById.size) return;
   const episodes = sortedEpisodes(episodesById.values(), episodeSort.value);
+  const focus = captureEpisodeFocus();
   const expandedId = episodeList.querySelector('[aria-expanded="true"]')?.getAttribute('aria-controls');
   const activeEditInput = expandedId?.startsWith('edit-')
     ? document.getElementById(expandedId)?.querySelector('.episode-title-input')
@@ -795,6 +845,7 @@ function renderEpisodeList() {
     }
   }
   applyEpisodeFilters();
+  if (focus) restoreEpisodeFocus(focus);
 }
 
 function renderLogs() {
@@ -1114,9 +1165,10 @@ function restoreEpisode(id) {
   pendingDeletes.delete(id);
   const row = document.getElementById('pending-' + id);
   if (!row) return;
+  const focus = captureEpisodeFocus();
   row.outerHTML = renderEpisode(episodesById.get(decodeURIComponent(id)));
   applyEpisodeFilters();
-  document.getElementById('episode-' + id).querySelector('.episode-delete').focus({ preventScroll: true });
+  if (focus?.rowId === row.id) restoreEpisodeFocus({ ...focus, rowId: 'episode-' + id, panelId: null, selector: '.episode-more' });
 }
 
 async function deleteEpisode(id) {
@@ -1131,6 +1183,11 @@ async function deleteEpisode(id) {
     restoreEpisode(id);
     showToast('This episode is busy. Wait until it finishes before deleting.', 'error');
     return;
+  }
+  const focus = captureEpisodeFocus();
+  if (focus?.rowId === row.id) {
+    const rows = episodeList.querySelectorAll('.episode-item:not([hidden])');
+    focusNearbyEpisode(rows[focus.index + 1] ? focus.index + 1 : focus.index - 1);
   }
   pendingDeletes.set(id, null);
   row.querySelector('button').disabled = true;
